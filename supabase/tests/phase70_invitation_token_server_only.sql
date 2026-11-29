@@ -148,6 +148,9 @@ begin
     raise exception 'FAIL invitación sustituida emitió token (%)', v_state;
   end if;
 
+  -- Contexto de servicio: sin sub JWT (el trigger de inmutabilidad lo exige).
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims', '', true);
   update public.tenants set active = false where id = v_tenant;
   v_state := null;
   begin
