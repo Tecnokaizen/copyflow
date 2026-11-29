@@ -7,9 +7,9 @@ begin;
 
 do $phase2cb$
 declare
-  v_owner uuid := 'c1000000-0000-4000-8000-000000000001';
-  v_invitee uuid := 'c1000000-0000-4000-8000-000000000011';
-  v_tenant uuid := 'c2000000-0000-4000-8000-000000000001';
+  v_owner uuid := 'cb2c0000-0000-4000-8000-000000000001';
+  v_invitee uuid := 'cb2c0000-0000-4000-8000-000000000011';
+  v_tenant uuid := 'cb2c0000-0000-4000-8000-000000000021';
   v_invitation_id uuid;
   v_result jsonb;
   v_token text;
