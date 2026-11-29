@@ -1,12 +1,36 @@
 name: E2E staging
+run-name: ${{ inputs.pr != '' && format('E2E staging · PR #{0} · {1}', inputs.pr, inputs.sha) || 'E2E staging · alias' }}
 
 # Manual only: real browser against the Staging deployment (e2e tenant,
 # Staging Supabase, Staging R2). Never required for PRs, no automatic
 # triggers. Secrets come from the protected GitHub `staging` environment.
 # Release gate exception and rules: docs/E2E-STAGING-V0.md.
+#
+# Two targets:
+# - alias (default, no inputs): e2e.preview.app.gestcopy.com, as before.
+# - PR (inputs pr + sha): the immutable Vercel Preview deployment of that exact
+#   commit, tenant e2e by the Preview override. Dispatch from `main` only: the
+#   tests and this workflow always come from `main`, never from the PR, so PR
+#   code never runs with the Staging secrets. docs/E2E-PREVIEW-PR-V1.md.
 
 on:
   workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number (empty = alias e2e.preview.app.gestcopy.com)"
+        required: false
+        default: ""
+        type: string
+      sha:
+        description: "Exact PR head commit (40 hex). Required with pr."
+        required: false
+        default: ""
+        type: string
+      schema_applied_in_staging:
+        description: "The PR changes migrations and they are already applied in Staging"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -16,15 +40,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # No secrets, no environment, no PR checkout: only PR metadata through the API.
+  resolve:
+    name: Resolve PR deployment
+    if: ${{ inputs.pr != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      deployments: read
+    outputs:
+      base_url: ${{ steps.resolve.outputs.base_url }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Refuse dispatch from any ref other than main
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::PR mode must be dispatched from main (tests and workflow from main, never from the PR)."
+          exit 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Resolve PR, exact SHA, Vercel deployment and schema
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_SCHEMA_APPLIED_IN_STAGING: ${{ inputs.schema_applied_in_staging }}
+        run: npx tsx e2e/preview-pr/resolve.ts
+
   e2e:
     name: Staging E2E (orders, R2, payments, quotes and PDF privacy)
+    needs: resolve
+    if: ${{ !cancelled() && (needs.resolve.result == 'success' || (inputs.pr == '' && needs.resolve.result == 'skipped')) }}
     # Playwright 1.58.2 supports Ubuntu 24.04, not ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: staging
+    permissions:
+      contents: read
+      pull-requests: read
     env:
       TZ: UTC
-      E2E_BASE_URL: ${{ vars.E2E_BASE_URL }}
+      E2E_TARGET_MODE: ${{ inputs.pr != '' && 'pr-preview' || 'alias' }}
+      E2E_BASE_URL: ${{ inputs.pr != '' && needs.resolve.outputs.base_url || vars.E2E_BASE_URL }}
+      E2E_DEPLOYMENT_SHA: ${{ needs.resolve.outputs.sha }}
       E2E_SUPABASE_URL: ${{ vars.E2E_SUPABASE_URL }}
       E2E_R2_BUCKET: ${{ vars.E2E_R2_BUCKET }}
       E2E_USER_EMAIL: ${{ vars.E2E_USER_EMAIL }}
@@ -32,6 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -66,13 +136,38 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: npx tsx e2e/staging/quotes.ts
 
+      # PR mode: the result only counts for the SHA that was tested.
+      - name: PR head unchanged during the run
+        if: ${{ !cancelled() && inputs.pr != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          TESTED_SHA: ${{ needs.resolve.outputs.sha }}
+          BASE_URL: ${{ needs.resolve.outputs.base_url }}
+        run: |
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq .head.sha)
+          {
+            echo "### Versión probada"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| PR | #${PR} |"
+            echo "| SHA probado | \`${TESTED_SHA}\` |"
+            echo "| Despliegue | ${BASE_URL} |"
+            echo "| Cabeza del PR al terminar | \`${head}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$head" != "$TESTED_SHA" ]; then
+            echo "::error::PR head moved during the run (${TESTED_SHA} -> ${head}); this result does not cover the new head."
+            exit 1
+          fi
+
       # Redacted logs, screenshots and synthetic commercial PDFs only.
       # No Playwright traces: they would embed session tokens and the bypass header.
       - name: Upload redacted artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-staging-${{ github.run_id }}
+          name: ${{ inputs.pr != '' && format('e2e-staging-pr{0}-{1}-{2}', inputs.pr, inputs.sha, github.run_id) || format('e2e-staging-{0}', github.run_id) }}
           path: e2e-artifacts/
           retention-days: 7
           if-no-files-found: ignore
