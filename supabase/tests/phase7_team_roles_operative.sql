@@ -1,8 +1,5 @@
 -- Last owner + independent operative profile contract.
 -- Run against local Supabase after applying 20260914190000_team_roles_operative_coherence.sql.
--- SEC-3: envuelta en begin/rollback (antes hacía commit); exit 0 = pasa.
-
-begin;
 
 do $phase7$
 declare
@@ -174,5 +171,3 @@ begin
   raise notice 'phase7 team roles operative OK';
 end;
 $phase7$;
-
-rollback;
