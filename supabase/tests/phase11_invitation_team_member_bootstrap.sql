@@ -123,7 +123,7 @@ begin
     raise exception 'FAIL 4 invitation status: %', v_status;
   end if;
 
-  select count(*), min(al.user_id)
+  select count(*), (array_agg(al.user_id))[1]
   into v_count, v_actor
   from public.activity_log al
   where al.tenant_id = v_tenant_a
