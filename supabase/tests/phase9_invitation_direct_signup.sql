@@ -1,5 +1,8 @@
 -- Preview + GTI01 contract for invitation direct signup.
--- Run against local Supabase after applying 20260914220000_invitation_preview_and_email_mismatch.sql.
+-- SEC-2 (20261129220000): el token solo se obtiene por emisión en servidor
+-- (issue_tenant_invitation_delivery); resolve nunca devuelve cuentas existentes.
+-- Exit 0 = pass; todo se revierte.
+begin;
 
 do $phase9$
 declare
@@ -45,7 +48,15 @@ begin
     v_tenant_a, 'reservas@phase9.test', 'staff', 'Reservas', true
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token to authenticated';
+  end if;
+  v_token := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
+  if v_token is null or v_token !~ '^[0-9a-f]{64}$' then
+    raise exception 'FAIL server issuance token shape';
+  end if;
 
   v_result := public.preview_tenant_invitation(v_token);
   if (v_result ->> 'status') is distinct from 'pending'
@@ -66,7 +77,12 @@ begin
     v_tenant_b, 'reservas-b@phase9.test', 'viewer', null, false
   );
   execute 'reset role';
-  v_token_b := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create (tenant B) returned token';
+  end if;
+  v_token_b := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_b, v_owner
+  ) ->> 'token';
   v_result := public.preview_tenant_invitation(v_token_b);
   if (v_result #>> '{tenant,slug}') is distinct from 'tenant-b-phase9'
      or (v_result #>> '{tenant,slug}') = 'tenant-a-phase9' then
@@ -97,8 +113,17 @@ begin
     v_tenant_a, 'otro@phase9.test', 'staff', 'Otro', false
   );
   execute 'reset role';
-  if public.resolve_invitation_auth_user(v_result ->> 'token') is distinct from v_other then
-    raise exception 'FAIL resolve existing user';
+  v_token_b := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
+  -- SEC-2 C-1: nunca se resuelve una cuenta existente (sin reescritura de credenciales).
+  if public.resolve_invitation_auth_user(v_token_b) is not null then
+    raise exception 'FAIL resolve existing user must be null (C-1)';
+  end if;
+  -- SEC-2: una cuenta existente debe iniciar sesión para aceptar.
+  v_result := public.preview_tenant_invitation(v_token_b);
+  if (v_result ->> 'requires_login') is distinct from 'true' or v_result ? 'auth_user_id' then
+    raise exception 'FAIL existing account must require login: %', v_result;
   end if;
 
   execute 'set local role anon';
@@ -124,6 +149,8 @@ begin
     raise exception 'FAIL expired preview: %', v_result;
   end if;
 
-  raise exception 'PASS Phase 9 invitation preview + GTI01';
+  raise notice 'PASS Phase 9 invitation preview + GTI01';
 end;
 $phase9$;
+
+rollback;

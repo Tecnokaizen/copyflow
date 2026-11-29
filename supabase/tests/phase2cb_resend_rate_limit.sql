@@ -1,6 +1,9 @@
 -- Phase 2C-B: resend rate-limit (cooldown 60s, max 10 attempts) before token rotate.
--- Run locally after applying 20260909120000_invitation_resend_rate_limit.sql
--- Rolls back at end.
+-- SEC-2 (20261129220000): resend rota token_hash pero no devuelve el token; el
+-- token entregable solo sale de issue_tenant_invitation_delivery (servidor).
+-- Exit 0 = pass; todo se revierte.
+
+begin;
 
 do $phase2cb$
 declare
@@ -44,7 +47,9 @@ begin
 
   v_result := public.create_tenant_invitation(v_tenant, 'invitee-2cb@phase2cb.test', 'staff');
   v_invitation_id := (v_result ->> 'invitation_id')::uuid;
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL A: create returned token';
+  end if;
   select token_hash into v_hash from public.tenant_invitations where id = v_invitation_id;
 
   -- E: resend too soon → P0003, hash unchanged
@@ -68,8 +73,11 @@ begin
   where id = v_invitation_id;
 
   v_result := public.resend_tenant_invitation(v_invitation_id);
-  if (v_result ->> 'token') is null or (v_result ->> 'token') = v_token then
-    raise exception 'FAIL F: expected new token after cooldown';
+  if v_result ? 'token' then
+    raise exception 'FAIL F: resend returned token';
+  end if;
+  if (select token_hash from public.tenant_invitations where id = v_invitation_id) = v_hash then
+    raise exception 'FAIL F: expected token rotation after cooldown';
   end if;
   if (v_result ->> 'send_attempts')::int <> 2 then
     raise exception 'FAIL F: send_attempts should be 2';
@@ -112,7 +120,13 @@ begin
   where id = v_invitation_id;
 
   v_result := public.resend_tenant_invitation(v_invitation_id);
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL I: resend returned token';
+  end if;
+  v_token := public.issue_tenant_invitation_delivery(v_invitation_id, v_tenant, v_owner) ->> 'token';
+  if v_token is null or v_token !~ '^[0-9a-f]{64}$' then
+    raise exception 'FAIL I: server issuance token shape';
+  end if;
 
   perform set_config('request.jwt.claim.sub', v_invitee::text, true);
   v_result := public.accept_tenant_invitation(v_token);
@@ -121,13 +135,7 @@ begin
   end if;
 
   raise notice 'PASS_P2CB_RATE_LIMIT';
-  raise exception 'ROLLBACK_P2CB';
-exception
-  when others then
-    if sqlerrm = 'ROLLBACK_P2CB' then
-      raise notice 'phase2cb rolled back cleanly';
-    else
-      raise;
-    end if;
 end;
 $phase2cb$;
+
+rollback;

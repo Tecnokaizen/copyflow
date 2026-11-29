@@ -1,5 +1,6 @@
 -- Invitation Personal self-bootstrap vs RLS and trigger UPDATE rules.
--- Run after 20260915143000_invitation_team_member_bootstrap.sql.
+-- SEC-2 (20261129220000): token por emisión en servidor. Exit 0 = pass; todo se revierte.
+begin;
 
 do $phase11$
 declare
@@ -81,7 +82,12 @@ begin
     v_tenant_a, 'staff-a@phase11.test', 'staff', 'Staff A', true
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   perform set_config('request.jwt.claim.sub', v_staff::text, true);
   execute 'set local role authenticated';
@@ -248,7 +254,12 @@ begin
     v_tenant_a, 'viewer-a@phase11.test', 'viewer', 'Viewer A', true
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   perform set_config('request.jwt.claim.sub', v_viewer::text, true);
   execute 'set local role authenticated';
@@ -284,6 +295,8 @@ begin
     raise exception 'FAIL RLS insert policy relaxed: %', v_status;
   end if;
 
-  raise exception 'PASS Phase 11 invitation team_member bootstrap';
+  raise notice 'PASS Phase 11 invitation team_member bootstrap';
 end;
 $phase11$;
+
+rollback;
