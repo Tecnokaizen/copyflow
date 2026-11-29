@@ -11,20 +11,12 @@ export type InvitationAcceptResult = {
 
 export type InvitationSignupDeps = {
   preview: (token: string) => Promise<InvitationPreview | null>;
-  resolveExistingAuthUser: (token: string) => Promise<string | null>;
-  userHasMembership: (userId: string) => Promise<boolean>;
   createConfirmedUser: (input: {
     email: string;
     password: string;
     emailConfirm: boolean;
     name: string | null;
   }) => Promise<{ id: string }>;
-  recoverOrphanUser: (input: {
-    token: string;
-    email: string;
-    password: string;
-    emailConfirm: boolean;
-  }) => Promise<void>;
   signIn: (input: { email: string; password: string }) => Promise<void>;
   accept: (token: string) => Promise<InvitationAcceptResult>;
   sendAuthEmail?: (kind: string) => Promise<void>;
@@ -81,9 +73,19 @@ export async function completeInvitationSignup(
     };
   }
 
-  const existingId = await deps.resolveExistingAuthUser(input.token);
-  if (existingId) {
-    if (await deps.userHasMembership(existingId)) {
+  // SEC-2 (D-SEC-1, estricta): una invitación nunca modifica credenciales de
+  // una cuenta existente, esté confirmada o no y tenga o no organización. Si el
+  // email ya tiene cuenta, Auth rechaza el alta y la persona debe iniciar sesión
+  // (o recuperar su contraseña) y aceptar con POST /api/invitations/accept.
+  try {
+    await deps.createConfirmedUser({
+      email: plan.email,
+      password: plan.password,
+      emailConfirm: plan.emailConfirm,
+      name: plan.name,
+    });
+  } catch (error) {
+    if (isExistingAccountError(error)) {
       return {
         ok: false,
         code: ACCOUNT_EXISTS,
@@ -91,19 +93,7 @@ export async function completeInvitationSignup(
         status: 409,
       };
     }
-    await deps.recoverOrphanUser({
-      token: input.token,
-      email: plan.email,
-      password: plan.password,
-      emailConfirm: plan.emailConfirm,
-    });
-  } else {
-    await deps.createConfirmedUser({
-      email: plan.email,
-      password: plan.password,
-      emailConfirm: plan.emailConfirm,
-      name: plan.name,
-    });
+    throw error;
   }
 
   await deps.signIn({ email: plan.email, password: plan.password });
@@ -116,4 +106,16 @@ export async function completeInvitationSignup(
     membership: accepted.membership,
     team_member_id: accepted.team_member_id,
   };
+}
+
+const EXISTING_ACCOUNT_RE = /already been registered|already registered|user already|email_exists/i;
+
+/** Supabase Auth error for an email that already has an account. */
+export function isExistingAccountError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return (
+    code === "email_exists" ||
+    (typeof message === "string" && EXISTING_ACCOUNT_RE.test(message))
+  );
 }

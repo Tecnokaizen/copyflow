@@ -4,6 +4,8 @@ import {
   hasMembershipRole,
 } from "@/lib/auth/membership-roles";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { issueInvitationDelivery } from "@/lib/invitations/delivery";
 import { getCurrentContext } from "@/lib/tenant/current-context";
 import { invitationAcceptUrl } from "@/lib/tenant/app-origin";
 import { sendTenantInvitationEmail } from "@/lib/email/send-tenant-invitation";
@@ -12,10 +14,7 @@ import {
   publicMessageForAccessRpcError,
   statusForAccessRpcError,
 } from "@/lib/access/rpc-error";
-import {
-  mapCreateInvitationResult,
-  toPublicCreatedInvitation,
-} from "@/lib/access/types";
+import { toPublicCreatedInvitation } from "@/lib/access/types";
 
 export async function POST(
   _request: NextRequest,
@@ -74,22 +73,38 @@ export async function POST(
     );
   }
 
-  const mapped = mapCreateInvitationResult(data);
+  // SEC-2: the token for the email comes from a service_role-only RPC that
+  // revalidates invitation, tenant, actor and role. It never reaches the client.
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    console.error("[POST /api/team/invitations/:id/resend] missing supabase secret key");
+    return NextResponse.json({ error: "Could not resend invitation" }, { status: 500 });
+  }
 
-  if (!mapped) {
-    console.error(
-      "[POST /api/team/invitations/:id/resend] invalid RPC payload",
-      {
-        tenantId: context.tenant.id,
-        invitationId: id,
-      }
-    );
+  const delivery = await issueInvitationDelivery({
+    rpcData: data,
+    tenantId: context.tenant.id,
+    actorUserId: context.user.id,
+    issue: (fn, args) => admin.rpc(fn, args),
+  });
+
+  if (!delivery.ok) {
+    console.error("[POST /api/team/invitations/:id/resend] invitation delivery not issued", {
+      tenantId: context.tenant.id,
+      userId: context.user.id,
+      reason: delivery.reason,
+      code: delivery.code,
+    });
 
     return NextResponse.json(
       { error: "Could not resend invitation" },
       { status: 500 }
     );
   }
+
+  const mapped = delivery.invitation;
 
   const invitationUrl = invitationAcceptUrl(mapped.tenant.slug, mapped.token);
   const publicBody = toPublicCreatedInvitation(mapped);
@@ -108,7 +123,6 @@ export async function POST(
       {
         invitationId: mapped.invitation.id,
         tenantId: mapped.tenant.id,
-        email: mapped.invitation.email,
         code: sendResult.code,
         message: sendResult.message,
       }
@@ -127,7 +141,6 @@ export async function POST(
   console.info("[POST /api/team/invitations/:id/resend] invitation emailed", {
     invitationId: mapped.invitation.id,
     tenantId: mapped.tenant.id,
-    email: mapped.invitation.email,
     providerMessageId: sendResult.providerMessageId,
   });
 

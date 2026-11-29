@@ -56,6 +56,10 @@ const ADMIN_CLIENT_ROUTES = new Set([
   "internal/files/cleanup/route.ts",
   "invitations/signup/route.ts",
   "onboarding/status/route.ts",
+  // SEC-2: only to call issue_tenant_invitation_delivery after the user-scoped
+  // create/resend RPC succeeded (token stays server-side).
+  "team/invitations/route.ts",
+  "team/invitations/[id]/resend/route.ts",
 ]);
 
 function listRoutes(dir: string): string[] {
