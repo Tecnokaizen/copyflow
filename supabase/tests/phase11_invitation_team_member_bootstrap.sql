@@ -161,8 +161,28 @@ begin
   exception when others then
     v_sqlstate := sqlstate;
   end;
+  -- 7a. Usuario sin membership en el tenant: lo rechaza la FK
+  -- team_members_user_membership_fk (posterior a esta suite) antes del trigger.
+  if v_sqlstate is distinct from '23503' then
+    raise exception 'FAIL 7a staff bootstrap non-member: %', v_sqlstate;
+  end if;
+
+  -- 7b. Usuario con membership: la FK se cumple y debe rechazarlo el trigger.
+  insert into public.memberships (tenant_id, user_id, role, active)
+  values (v_tenant_a, v_other, 'viewer', true);
+  perform set_config('request.jwt.claim.sub', v_staff::text, true);
+  v_sqlstate := null;
+  begin
+    insert into public.team_members (
+      tenant_id, user_id, name, email, active, can_receive_orders
+    ) values (
+      v_tenant_a, v_other, 'Otro bootstrap', 'other-a@phase11.test', true, true
+    );
+  exception when others then
+    v_sqlstate := sqlstate;
+  end;
   if v_sqlstate is distinct from '42501' then
-    raise exception 'FAIL 7 staff bootstrap other user: %', v_sqlstate;
+    raise exception 'FAIL 7b staff bootstrap other member: %', v_sqlstate;
   end if;
 
   perform set_config('request.jwt.claim.sub', v_owner::text, true);
