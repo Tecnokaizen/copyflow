@@ -276,6 +276,14 @@ async function main() {
     const opA = new Actor("opA", candidate), opB = new Actor("opB", candidate), anonymous = new Actor("anon", candidate);
     await login(opA, supabaseUrl, anon, emailA, pwA, slugA);
     await login(opB, supabaseUrl, anon, emailB, pwB, slugB);
+    // ISO: prueba funcional de que el servidor del candidato usa Supabase Staging. Un tenant creado
+    // solo en Staging, con un JWT de Staging, solo puede resolverse si el servidor consulta Staging;
+    // si apuntara a Production, la sesión sería rechazada y el tenant no existiría. Se ejecuta ANTES de
+    // cualquier invitación y aborta la ejecución si falla.
+    const isoCtx = await opA.req("/api/context");
+    const isoOk = isoCtx.status === 200 && (isoCtx.body.tenant as { slug?: string } | undefined)?.slug === slugA && (isoCtx.body.membership as { role?: string } | undefined)?.role === "owner";
+    record("ISO servidor candidato ↔ Staging", isoOk, `GET /api/context con JWT de Staging → ${isoCtx.status}; tenant exclusivo de Staging ${slugA} resuelto con rol owner`);
+    if (!isoOk) throw new Error("candidate_not_isolated_abort");
     const sbc = () => createClient(supabaseUrl, anon, { auth: { persistSession: false, autoRefreshToken: false } });
     const preview = (a: Actor, token: string) => a.req("/api/invitations/preview", { method: "POST", json: { token: (tokens.add(token), token) } });
     const invite = async (tag: string) => {
@@ -329,6 +337,12 @@ async function main() {
     record("S5b redirección posterior", su.body.tenant_origin === ENTRY(slugA), `tenant_origin = origen autorizado + ?tenant=${slugA} (nunca un host de Production)`);
     record("S5c reutilización", reuse.body.status === "accepted" && su2.status >= 400, `enlace reutilizado → ${String(reuse.body.status)}; signup repetido → ${su2.status}`);
 
+    // S5d paso 5 del runbook: acceso autenticado al tenant, membresía y rol efectivo (sin privilegios)
+    const accessOf = async (actor: Actor, slug: string) => { await actor.req(`/?tenant=${slug}`); const r = await actor.req("/api/context"); return { status: r.status, tenant: (r.body.tenant as { slug?: string } | undefined)?.slug, role: (r.body.membership as { role?: string; active?: boolean } | undefined)?.role, active: (r.body.membership as { active?: boolean } | undefined)?.active }; };
+    const accA = await accessOf(anonymous, slugA);
+    const accB = await accessOf(anonymous, slugB);
+    record("S5d acceso, membresía y rol efectivo", accA.status === 200 && accA.tenant === slugA && accA.role === "staff" && accA.active === true && accB.status !== 200, `GET /api/context con sesión del invitado → ${accA.status}, tenant ${String(accA.tenant)}, rol ${String(accA.role)}, activa=${String(accA.active)}; mismo usuario sobre el tenant B → ${accB.status}`);
+
     // S6 cuenta existente: credenciales intactas (runbook 7 y 8)
     const i2 = await invite("existing"); const m3 = await linkFor(i2.email, i2.since, slugA);
     const pv = await preview(anonymous, m3.token);
@@ -339,6 +353,9 @@ async function main() {
     const exA = new Actor("existing", candidate); await login(exA, supabaseUrl, anon, existingEmail, pwExisting, slugA);
     const acc = await exA.req("/api/invitations/accept", { method: "POST", json: { token: m3.token } });
     record("S6b aceptación con sesión y redirección", acc.status === 200 && noTokenIn(acc, tokens) && acc.body.tenant_origin === ENTRY(slugA), `POST /api/invitations/accept → ${acc.status}; tenant_origin autorizado`);
+
+    const accEx = await accessOf(exA, slugA);
+    record("S6c acceso y rol de la cuenta existente", accEx.status === 200 && accEx.tenant === slugA && accEx.role === "staff" && accEx.active === true, `GET /api/context tras aceptar → ${accEx.status}, tenant ${String(accEx.tenant)}, rol ${String(accEx.role)}`);
 
     // S7 caducidad (runbook 9; único ajuste privilegiado, sobre la invitación propia)
     const i3 = await invite("exp"); const m4 = await linkFor(i3.email, i3.since, slugA);

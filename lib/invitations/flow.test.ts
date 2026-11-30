@@ -329,6 +329,39 @@ describe("invitation account state", () => {
     assert.equal(result.tenant_origin.includes("onboarding"), false);
   });
 
+  it("SEC-2: origen no permitido corta ANTES de crear usuario, abrir sesión o consumir el token", async () => {
+    const calls: string[] = [];
+    const result = await completeInvitationSignup(
+      { token: TOKEN, password: "secreto12" },
+      {
+        ...signupDeps({
+          createConfirmedUser: async () => {
+            calls.push("create");
+            return { id: "user-1" };
+          },
+          signIn: async () => {
+            calls.push("signin");
+          },
+          accept: async () => {
+            calls.push("accept");
+            return {
+              tenant: TENANT_A,
+              membership: { role: "staff", active: true },
+              team_member_id: null,
+            };
+          },
+        }),
+        entryUrl: () => {
+          throw new Error("invitation_origin_not_configured");
+        },
+      }
+    );
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 503);
+    assert.deepEqual(calls, []);
+  });
+
   it("10. add_to_personal false no inventa ficha de Personal", async () => {
     const preview = pendingPreview({ add_to_personal: false, role: "viewer" });
     assert.ok(preview);

@@ -75,6 +75,27 @@ export async function completeInvitationSignup(
     };
   }
 
+  // SEC-2: el origen de destino se valida ANTES de crear usuarios, abrir sesión o
+  // consumir el token. Si el entorno no tiene un origen fiable (p. ej. un Preview
+  // sin alias permitido) se corta aquí sin tocar ningún estado.
+  const resolveEntry = deps.entryUrl ?? tenantOrigin;
+  let preflightEntry: { slug: string; url: string } | null = null;
+  if (preview.tenant?.slug) {
+    try {
+      preflightEntry = {
+        slug: preview.tenant.slug,
+        url: resolveEntry(preview.tenant.slug),
+      };
+    } catch {
+      return {
+        ok: false,
+        code: "INVITATION_ORIGIN_NOT_CONFIGURED",
+        error: "No se pudo completar la invitación.",
+        status: 503,
+      };
+    }
+  }
+
   // SEC-2 (D-SEC-1, estricta): una invitación nunca modifica credenciales de
   // una cuenta existente, esté confirmada o no y tenga o no organización. Si el
   // email ya tiene cuenta, Auth rechaza el alta y la persona debe iniciar sesión
@@ -104,7 +125,10 @@ export async function completeInvitationSignup(
 
   return {
     ok: true,
-    tenant_origin: (deps.entryUrl ?? tenantOrigin)(accepted.tenant.slug),
+    tenant_origin:
+      preflightEntry && preflightEntry.slug === accepted.tenant.slug
+        ? preflightEntry.url
+        : resolveEntry(accepted.tenant.slug),
     membership: accepted.membership,
     team_member_id: accepted.team_member_id,
   };
