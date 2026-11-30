@@ -43,6 +43,20 @@ export type DeploymentStatus = { state: string; environment_url?: string | null;
 export type PrFile = { filename: string; status: string };
 export type CheckRun = { name: string; status: string; conclusion: string | null; head_sha: string; app?: { slug?: string } | null };
 
+export type Environment = { name: string; protection_rules?: Array<{ type: string; reviewers?: unknown[] }> };
+
+/**
+ * The human review of the candidate SHA is the `staging` environment's
+ * required-reviewers gate. Without it, PR mode would hand secrets to candidate
+ * code with no human in the loop: fail closed.
+ */
+export function assertStagingRequiresReviewers(env: Environment | null): void {
+  const rule = env?.protection_rules?.find((r) => r.type === "required_reviewers");
+  if (!env || env.name !== "staging" || !rule || !Array.isArray(rule.reviewers) || rule.reviewers.length === 0) {
+    throw new PreviewResolveError("environment staging must have Required reviewers before PR mode can run");
+  }
+}
+
 /** Release gate jobs that must have passed on the candidate SHA before secrets are used. */
 export const REQUIRED_CHECKS = [
   "App (guards, tests, types, lint, build)",
@@ -139,6 +153,14 @@ async function main() {
   const deployment = pickVercelPreview(deployments, sha);
   const statuses = await gh<DeploymentStatus[]>(`/repos/${REPO}/deployments/${deployment.id}/statuses?per_page=20`, token);
   const baseUrl = deploymentUrlFromStatuses(statuses);
+
+  let environment: Environment | null = null;
+  try {
+    environment = await gh<Environment>(`/repos/${REPO}/environments/staging`, token);
+  } catch {
+    environment = null;
+  }
+  assertStagingRequiresReviewers(environment);
 
   const checks = await gh<{ check_runs: CheckRun[] }>(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`, token);
   assertReleaseGatePassed(checks.check_runs, sha);

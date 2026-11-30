@@ -51,6 +51,7 @@ jobs:
       pull-requests: read
       deployments: read
       checks: read
+      actions: read
     outputs:
       base_url: ${{ steps.resolve.outputs.base_url }}
       sha: ${{ steps.resolve.outputs.sha }}

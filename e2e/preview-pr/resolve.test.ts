@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   PreviewResolveError,
   assertReleaseGatePassed,
+  assertStagingRequiresReviewers,
   assertSchemaCompatible,
   deploymentUrlFromStatuses,
   migrationChanges,
@@ -103,5 +104,18 @@ describe("e2e preview pr: release gate on the candidate sha", () => {
     throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { status: "in_progress", conclusion: null })], SHA), /has not passed/);
     throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { head_sha: "1".repeat(40) })], SHA), /has not run/);
     throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { app: { slug: "someone-else" } })], SHA), /has not run/);
+  });
+});
+
+describe("e2e preview pr: staging environment gate", () => {
+  it("requires Required reviewers with at least one reviewer", () => {
+    assertStagingRequiresReviewers({ name: "staging", protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] });
+  });
+  it("fails closed without the rule, without reviewers, unreadable or another environment", () => {
+    throwsResolve(() => assertStagingRequiresReviewers({ name: "staging", protection_rules: [{ type: "branch_policy" }] }), /Required reviewers/);
+    throwsResolve(() => assertStagingRequiresReviewers({ name: "staging", protection_rules: [{ type: "required_reviewers", reviewers: [] }] }), /Required reviewers/);
+    throwsResolve(() => assertStagingRequiresReviewers({ name: "staging" }), /Required reviewers/);
+    throwsResolve(() => assertStagingRequiresReviewers(null), /Required reviewers/);
+    throwsResolve(() => assertStagingRequiresReviewers({ name: "production", protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] }), /Required reviewers/);
   });
 });

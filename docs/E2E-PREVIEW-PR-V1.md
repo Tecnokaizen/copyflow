@@ -27,7 +27,7 @@ Si no se rellenan entradas, el workflow se comporta como siempre: usa el alias.
 
 | Job | Secretos | Permisos | Qué hace |
 |---|---|---|---|
-| `resolve` | ninguno, sin entorno | `contents`, `pull-requests`, `deployments`, `checks`: **read** | Rechaza que se lance desde una ref distinta de `main`. Lee el PR por API, sin hacer checkout del PR. Comprueba: que está abierto, que es del mismo repo (rechaza forks) y que `sha` es exactamente su cabeza. Busca el despliegue de GitHub `Preview` creado por `vercel[bot]` para ese SHA, con último estado `success`, y toma su `environment_url` inmutable (`copyflow-<id>-tecnokaizen.vercel.app`). Comprueba las migraciones del PR. |
+| `resolve` | ninguno, sin entorno | `contents`, `pull-requests`, `deployments`, `checks`, `actions`: **read** | Rechaza que se lance desde una ref distinta de `main`. Lee el PR por API, sin hacer checkout del PR. Comprueba: que está abierto, que es del mismo repo (rechaza forks) y que `sha` es exactamente su cabeza. Busca el despliegue de GitHub `Preview` creado por `vercel[bot]` para ese SHA, con último estado `success`, y toma su `environment_url` inmutable (`copyflow-<id>-tecnokaizen.vercel.app`). Comprueba las migraciones del PR. |
 | `e2e` | `E2E_USER_PASSWORD`, `VERCEL_AUTOMATION_BYPASS_SECRET` (entorno `staging`, con revisores) | `contents`, `pull-requests`: **read** | Hace checkout de **`main`** (`github.sha`), nunca del PR. Ejecuta el guard en modo `pr-preview`, los recorridos y presupuestos/PDF. Después comprueba que la cabeza del PR no ha cambiado. |
 
 ## Controles
@@ -90,7 +90,7 @@ Propuesta, pendiente de aprobación:
 ## Revisión del SHA candidato antes de usar secretos (SDD-006)
 
 1. **Automática** (`resolve`, sin secretos): los jobs *App* y *Database* del release gate deben estar `completed/success` **en ese mismo SHA** y venir de `github-actions`. Si no han corrido, siguen en curso o han fallado, se aborta.
-2. **Humana** (entorno `staging`, revisores obligatorios): el resumen de `resolve` publica el enlace `compare/main...<sha>`. El revisor aprueba el despliegue al entorno **después de leer ese diff exacto**. El `run-name` muestra el PR y el SHA, así que la aprobación queda ligada a la versión revisada. Si la cabeza del PR cambia, el resultado no vale (comprobación final del job `e2e`).
+2. **Humana** (entorno `staging`, revisores obligatorios). **Requisito previo de activación (SDD-007):** hoy el entorno `staging` **no** tiene *Required reviewers*. `resolve` lee las reglas del entorno y **aborta si no hay una regla `required_reviewers` con al menos un revisor**, o si no puede leerlas (fail-closed). Activar el modo PR exige primero que el propietario configure esa regla. el resumen de `resolve` publica el enlace `compare/main...<sha>`. El revisor aprueba el despliegue al entorno **después de leer ese diff exacto**. El `run-name` muestra el PR y el SHA, así que la aprobación queda ligada a la versión revisada. Si la cabeza del PR cambia, el resultado no vale (comprobación final del job `e2e`).
 
 Esto complementa el filtro de autores de confianza. No añade permisos `write` ni toca configuración remota: la revisión humana usa la regla de revisores que el entorno `staging` ya tiene.
 
