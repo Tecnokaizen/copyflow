@@ -174,6 +174,9 @@ jobs:
           echo "::group::phase68_order_line_item_calculator_concurrency"
           bash supabase/tests/phase68_order_line_item_calculator_concurrency.sh "${LOCAL_DB_URL}"
           echo "::endgroup::"
+          echo "::group::phase71_invitation_issue_concurrency"
+          bash supabase/tests/phase71_invitation_issue_concurrency.sh "${LOCAL_DB_URL}"
+          echo "::endgroup::"
 
       - name: Stop local Supabase
         if: always()
