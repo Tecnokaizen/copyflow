@@ -104,7 +104,7 @@ async function main() {
     await p.locator("#password").fill(password);
     await Promise.all([
       p.waitForURL((u: URL) => u.origin === target.baseUrl && !u.pathname.startsWith("/auth/"), { timeout: 60_000 }),
-      p.getByRole("button", { name: "Login", exact: true }).click(),
+      p.getByRole("button", { name: /^(Login|Iniciar sesión)$/ }).click(),
     ]);
     await p.evaluate(() => localStorage.setItem("gestcopy-theme", "light"));
   }
