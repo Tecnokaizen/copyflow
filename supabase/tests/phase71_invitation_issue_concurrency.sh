@@ -30,8 +30,8 @@ status_of() { sql "select public.preview_tenant_invitation('$1')->>'status'"; }
 issue() { # $1 invitation → token (as the server, in its own session)
   sql "$(as_service "select public.issue_tenant_invitation_delivery('$1','$TENANT','$OWNER')->>'token'")" | head -1
 }
-new_invitation() { # $1 email → invitation id
-  sql "$(as_user "$OWNER" "select public.create_tenant_invitation('$TENANT','$1','staff')->>'invitation_id'")" | head -1
+new_invitation() { # $1 email → invitation id (as_user prints the two set_config values first)
+  sql "$(as_user "$OWNER" "select public.create_tenant_invitation('$TENANT','$1','staff')->>'invitation_id'")" | tail -1
 }
 hash_of() { sql "select encode(token_hash,'hex') from public.tenant_invitations where id='$1'"; }
 
@@ -70,13 +70,14 @@ echo 'PASS: concurrent issues serialize on the invitation row; only the last tok
 INV2="$(new_invitation 'dos@phase71.test')"
 sql "update public.tenant_invitations set last_sent_at = now() - interval '61 seconds' where id='$INV2'" >/dev/null
 attempts_before="$(sql "select send_attempts from public.tenant_invitations where id='$INV2'")"
-sql "$(as_user "$OWNER" "select public.resend_tenant_invitation('$INV2')::text;select pg_sleep($HOLD)")" | head -1 > "$TASK_DIR/r2" &
+sql "$(as_user "$OWNER" "select public.resend_tenant_invitation('$INV2')::text;select pg_sleep($HOLD)")" > "$TASK_DIR/r2" &
 resender=$!
 sleep 1
 t0="$(now_s)"
 T2="$(issue "$INV2")"
 t1="$(now_s)"
 wait "$resender"
+grep -q '"invitation_id"' "$TASK_DIR/r2" || fail "resend did not return its payload: $(cat "$TASK_DIR/r2")"
 grep -q '"token"' "$TASK_DIR/r2" && fail "resend returned a token"
 elapsed_ge "$t0" "$t1" 1.5 || fail "issue did not wait for the resend's lock"
 [[ "$(status_of "$T2")" == pending ]] || fail "token issued after the resend is not valid"
@@ -102,7 +103,7 @@ echo 'PASS: an issue racing an acceptance is refused; the used invitation is not
 # 4. A new invitation for the same email (supersedes) racing an issue of the old
 #    one: the old invitation is refused once superseded.
 INV4="$(new_invitation 'cuatro@phase71.test')"
-sql "$(as_user "$OWNER" "select public.create_tenant_invitation('$TENANT','cuatro@phase71.test','viewer')->>'invitation_id';select pg_sleep($HOLD)")" | head -1 > "$TASK_DIR/new4" &
+sql "$(as_user "$OWNER" "select public.create_tenant_invitation('$TENANT','cuatro@phase71.test','viewer')->>'invitation_id';select pg_sleep($HOLD)")" | sed -n 3p > "$TASK_DIR/new4" &
 creator=$!
 sleep 1
 if out="$(issue "$INV4" 2>&1)"; then fail "issue succeeded on an invitation being superseded: $out"; fi
