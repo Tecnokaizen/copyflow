@@ -6,6 +6,7 @@ import { mapAcceptInvitationResult } from "@/lib/access/types";
 import { invitationAcceptRpcFailure } from "@/lib/invitations/accept-error";
 import { completeInvitationSignup } from "@/lib/invitations/complete-signup";
 import { ACCOUNT_EXISTS } from "@/lib/invitations/copy";
+import { invitationEntryUrl } from "@/lib/tenant/invitation-url";
 import { mapInvitationPreview } from "@/lib/invitations/preview";
 
 export async function POST(request: NextRequest) {
@@ -54,6 +55,7 @@ export async function POST(request: NextRequest) {
         emailFromClient,
       },
       {
+        entryUrl: (slug) => invitationEntryUrl(slug),
         preview: async (token) => {
           const { data, error } = await supabase.rpc(
             "preview_tenant_invitation",

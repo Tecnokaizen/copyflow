@@ -20,6 +20,8 @@ export type InvitationSignupDeps = {
   signIn: (input: { email: string; password: string }) => Promise<void>;
   accept: (token: string) => Promise<InvitationAcceptResult>;
   sendAuthEmail?: (kind: string) => Promise<void>;
+  /** Post-acceptance destination. Routes pass the environment-aware resolver; default = Production tenant origin. */
+  entryUrl?: (tenantSlug: string) => string;
 };
 
 export type CompleteInvitationSignupResult =
@@ -102,7 +104,7 @@ export async function completeInvitationSignup(
 
   return {
     ok: true,
-    tenant_origin: tenantOrigin(accepted.tenant.slug),
+    tenant_origin: (deps.entryUrl ?? tenantOrigin)(accepted.tenant.slug),
     membership: accepted.membership,
     team_member_id: accepted.team_member_id,
   };

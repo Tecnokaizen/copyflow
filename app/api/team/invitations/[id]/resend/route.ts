@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { issueInvitationDelivery } from "@/lib/invitations/delivery";
 import { getCurrentContext } from "@/lib/tenant/current-context";
 import { invitationAcceptUrl } from "@/lib/tenant/app-origin";
+import { assertInvitationOrigin } from "@/lib/tenant/invitation-url";
 import { sendTenantInvitationEmail } from "@/lib/email/send-tenant-invitation";
 import { isUuid } from "@/lib/access/payload";
 import {
@@ -40,6 +41,17 @@ export async function POST(
 
   if (!isUuid(id)) {
     return NextResponse.json({ error: "Invalid value" }, { status: 400 });
+  }
+
+  // SEC-2: the link origin is checked before any token is created or rotated, so an
+  // invitation that cannot be delivered to a trusted host is never issued.
+  try {
+    assertInvitationOrigin(context.tenant.slug);
+  } catch {
+    console.error("[POST /api/team/invitations/:id/resend] invitation origin not allowed for this environment", {
+      tenantId: context.tenant.id,
+    });
+    return NextResponse.json({ error: "Could not resend invitation" }, { status: 503 });
   }
 
   const supabase = await createClient();
