@@ -21,6 +21,10 @@ cleanup() {
     sql "delete from vault.secrets where id in (select id from vault.decrypted_secrets where name='files_signing_secret' and decrypted_secret='phase46-concurrency-test-secret-32-characters');" >/dev/null || true
   fi
   sql "delete from public.orders where tenant_id='$TENANT';delete from public.tenants where id='$TENANT';delete from auth.users where id='$ACTOR';" >/dev/null || true
+  # Deleting orders with receipt files enqueues R2 deletions for this tenant
+  # (how many depends on which side of the race won). Remove only this suite's
+  # outbox rows so no later suite inherits them.
+  sql "delete from files_private.storage_deletion_events e using files_private.storage_deletions d where e.deletion_id = d.id and d.tenant_id = '$TENANT';delete from files_private.storage_deletions where tenant_id = '$TENANT';" >/dev/null || true
   rm -rf "$TASK_DIR"
 }
 trap cleanup EXIT
