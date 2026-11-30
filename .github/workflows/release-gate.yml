@@ -169,6 +169,15 @@ jobs:
           echo "::group::phase68_order_line_item_calculator_concurrency"
           bash supabase/tests/phase68_order_line_item_calculator_concurrency.sh "${LOCAL_DB_URL}"
           echo "::endgroup::"
+          echo "::group::phase35_quote_files_concurrency"
+          bash supabase/tests/phase35_quote_files_concurrency.sh "${LOCAL_DB_URL}"
+          echo "::endgroup::"
+          echo "::group::phase44_quote_creation_concurrency"
+          bash supabase/tests/phase44_quote_creation_concurrency.sh "${LOCAL_DB_URL}"
+          echo "::endgroup::"
+          echo "::group::phase50_clients_import_concurrency"
+          bash supabase/tests/phase50_clients_import_concurrency.sh "${LOCAL_DB_URL}"
+          echo "::endgroup::"
 
       - name: Stop local Supabase
         if: always()
