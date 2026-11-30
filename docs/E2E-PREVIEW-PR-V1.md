@@ -73,11 +73,25 @@ Propuesta, pendiente de aprobación:
    - Si se restringen ramas, el modo PR solo necesita `main`.
 3. **Limpieza:** aprobar el script descrito arriba.
 
+## Revisión SDD-005
+
+| Punto | Estado |
+|---|---|
+| Workflow y tests desde una ref confiable de `main` | `resolve` rechaza cualquier ref distinta de `refs/heads/main`. Los dos jobs hacen checkout de `github.sha`, que es `main`. `resolve` no hace checkout del PR. |
+| SHA efectivo del despliegue | Se toma del despliegue de GitHub que crea `vercel[bot]` para ese SHA (`deployment.sha`), igual a la cabeza exacta del PR. La URL es inmutable y por despliegue (se rechazan los alias de rama). Al final se comprueba que la cabeza del PR no se movió. |
+| Credenciales sintéticas entregadas al código candidato | **Riesgo real:** la contraseña del usuario E2E se teclea en una página servida por el código del PR, y la cabecera de bypass de Vercel llega a su servidor. Mitigaciones: (1) **solo autores de confianza** (`author_association` OWNER, MEMBER o COLLABORATOR), además de excluir forks; (2) la Preview de cualquier rama ya se ejecuta con las variables de Preview, que incluyen credenciales de Staging más potentes, así que el control efectivo es quién puede subir ramas; (3) recomendación: rotar la contraseña E2E y el secreto de bypass si alguna vez se ejecuta sobre código no revisado. Activarlo requiere aceptar este riesgo de forma expresa. |
+| Aislamiento de Supabase y R2 | Guard antes de cualquier petición (hash del ref de Staging, bucket de Staging, sin `VERCEL_ENV=production`). Clasificación del tráfico del navegador: cualquier petición a Production hace fallar la ejecución. URLs presignadas comprobadas contra el bucket de Staging. |
+| Privilegios mínimos de las cuentas E2E | El usuario E2E es propietario **solo** del tenant `e2e` (la prueba de aislamiento exige que no sea miembro de `demo`). **Pendiente:** comprobar si los recorridos (cobros, presupuestos) funcionan con rol `admin` y, si es así, rebajarlo en `seed.ts`. |
+| Compatibilidad de migraciones | Si el PR cambia `supabase/migrations/`, `resolve` falla salvo `schema_applied_in_staging=true`, que queda registrado en el resumen. |
+| Concurrencia | Grupo `e2e-staging`, compartido con el modo alias, sin cancelar ejecuciones en curso. |
+| Limpieza de datos sintéticos | Sin cambios respecto a V0 (no se borra). Script de terminal de confianza propuesto, pendiente de aprobación. |
+| Secretos y artefactos | Solo dos secretos, solo en el job con entorno `staging`. Artefactos redactados sin trazas. Ningún permiso `write` (no se amplía a `checks: write`). |
+
 ## Pruebas
 
 - `e2e/staging/guard.test.ts`, modo `pr-preview`:
   - acepta solo URLs inmutables del proyecto, con el tenant `e2e` por override;
   - rechaza alias, otros proyectos, Production, el SHA corto y modos desconocidos;
   - el tráfico solo puede ir al host del despliegue.
-- `e2e/preview-pr/resolve.test.ts`: PR del mismo repo y en su cabeza exacta, forks y PRs cerrados, despliegue de `vercel[bot]` en `success`, URL inmutable y migraciones.
+- `e2e/preview-pr/resolve.test.ts`: PR del mismo repo y en su cabeza exacta, forks, autores no confiables y PRs cerrados, despliegue de `vercel[bot]` en `success`, URL inmutable y migraciones.
 - `ci/release-gate/production-safety.test.ts`: el workflow ampliado sigue cumpliendo las reglas de la excepción.

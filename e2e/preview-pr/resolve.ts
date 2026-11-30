@@ -20,6 +20,7 @@ import { appendFileSync } from "node:fs";
 
 export const REPO = "Tecnokaizen/copyflow";
 const SHA = /^[0-9a-f]{40}$/;
+const TRUSTED_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const DEPLOYMENT_HOST = /^copyflow-(?!git-)[a-z0-9]{6,12}-tecnokaizen\.vercel\.app$/;
 
 export class PreviewResolveError extends Error {
@@ -32,6 +33,7 @@ export class PreviewResolveError extends Error {
 export type PullRequest = {
   number: number;
   state: string;
+  author_association: string;
   head: { sha: string; ref: string; repo: { full_name: string } | null };
   base: { ref: string; repo: { full_name: string } };
 };
@@ -46,6 +48,11 @@ export function validatePullRequest(pr: PullRequest, requestedSha: string, repo 
   if (pr.base.repo.full_name !== repo) throw new PreviewResolveError("PR base is not this repository");
   if (!pr.head.repo || pr.head.repo.full_name !== repo) {
     throw new PreviewResolveError("PRs from forks are never run with Staging secrets");
+  }
+  // The candidate deployment receives the synthetic E2E login and the Vercel
+  // bypass header: only authors already trusted with this repository's code.
+  if (!TRUSTED_AUTHORS.has(pr.author_association)) {
+    throw new PreviewResolveError(`PR author association ${pr.author_association} is not trusted for Staging E2E`);
   }
   if (pr.head.sha !== requestedSha) {
     throw new PreviewResolveError(`requested sha is not the PR head (head is ${pr.head.sha})`);

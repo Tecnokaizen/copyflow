@@ -14,6 +14,7 @@ const SHA = "b62c6a82c4faa2d531b01cda00591fb8022725f4";
 const PR: PullRequest = {
   number: 189,
   state: "open",
+  author_association: "OWNER",
   head: { sha: SHA, ref: "fix/security-next-16-4", repo: { full_name: "Tecnokaizen/copyflow" } },
   base: { ref: "main", repo: { full_name: "Tecnokaizen/copyflow" } },
 };
@@ -28,6 +29,8 @@ describe("e2e preview pr: pull request", () => {
     throwsResolve(() => validatePullRequest({ ...PR, head: { ...PR.head, repo: { full_name: "evil/copyflow" } } }, SHA), /forks/);
     throwsResolve(() => validatePullRequest({ ...PR, head: { ...PR.head, repo: null } }, SHA), /forks/);
     throwsResolve(() => validatePullRequest({ ...PR, state: "closed" }, SHA), /not open/);
+    throwsResolve(() => validatePullRequest({ ...PR, author_association: "CONTRIBUTOR" }, SHA), /not trusted/);
+    throwsResolve(() => validatePullRequest({ ...PR, author_association: "NONE" }, SHA), /not trusted/);
     throwsResolve(() => validatePullRequest(PR, "b62c6a8"), /40-hex/);
     throwsResolve(() => validatePullRequest(PR, "0".repeat(40)), /not the PR head/);
   });
