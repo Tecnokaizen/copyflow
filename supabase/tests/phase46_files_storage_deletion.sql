@@ -195,7 +195,7 @@ begin
   perform pg_temp.as_postgres();
   perform pg_temp.ok((select deleted_at is null from public.order_files where id = f_ready), 'denied deletes leave metadata active');
   perform pg_temp.ok((select deleted_at is null from public.order_files where id = f_arch), 'archived file untouched');
-  perform pg_temp.ok(not exists (select 1 from files_private.storage_deletions), 'denied deletes enqueue nothing');
+  perform pg_temp.ok(not exists (select 1 from files_private.storage_deletions where tenant_id in (ta, tb)), 'denied deletes enqueue nothing');
 
   -- ------------------------------------------- 1. normal delete: reserve atomically
   perform pg_temp.as_user(staff_a);
