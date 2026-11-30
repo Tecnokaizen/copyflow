@@ -16,7 +16,8 @@ RECOVER_ID=""
 if [ "${2:-}" = "--recover" ]; then RECOVER_ID="${3:-}"; [[ "$RECOVER_ID" =~ ^[0-9a-f]{8}$ ]] || { echo "id de ejecución inválido"; exit 2; }; fi
 REPO="$(git rev-parse --show-toplevel)"
 BRANCH="fix/security-invitation-credentials"
-STAGING_URL="https://fmmfsbhcwxkaszrrarpw.supabase.co"
+# La ref de Staging no se escribe en el repo (regla del release gate): se compara por SHA-256, como e2e/staging/guard.ts
+STAGING_REF_SHA256="1ed7ef14691983eb74c525e6cd3aaf55da28d3a00fd65f9fb0a75d3790a15683"
 PROJECT_ID="prj_wtJJCC81akxbIutp3sg0OK9dZIoB"
 TEAM_ID="team_RXXeVjLcqaaHxHD9oNkM7CfP"
 MAIL_BASE="tecnokaizen@gmail.com"
@@ -54,11 +55,13 @@ GOT="$(node -e 'const l=require(process.argv[1]);process.stdout.write(l.packages
 echo "3/6 Credenciales (reutilizadas; sin eco)"
 ENVLOCAL="$REPO/.env.local"
 SB_URL="$(grep -E '^NEXT_PUBLIC_SUPABASE_URL=' "$ENVLOCAL" | head -1 | cut -d= -f2- | tr -d '"' | sed 's#/*$##')"
-[ "$SB_URL" = "$STAGING_URL" ] || { echo "ABORTA: .env.local no apunta exactamente a Supabase Staging"; exit 1; }
+[[ "$SB_URL" =~ ^https://([a-z0-9]{20})\.supabase\.co$ ]] || { echo "ABORTA: NEXT_PUBLIC_SUPABASE_URL no es un origen Supabase exacto"; exit 1; }
+STAGING_REF="${BASH_REMATCH[1]}"
+[ "$(printf %s "$STAGING_REF" | shasum -a 256 | cut -d' ' -f1)" = "$STAGING_REF_SHA256" ] || { echo "ABORTA: .env.local no apunta a Supabase Staging"; exit 1; }
 SB_ANON="$(grep -E '^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=' "$ENVLOCAL" | head -1 | cut -d= -f2- | tr -d '"')"
 SB_SERVICE=""
 if command -v supabase >/dev/null 2>&1; then
-  SB_SERVICE="$(supabase projects api-keys --project-ref fmmfsbhcwxkaszrrarpw -o json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const k=JSON.parse(s).find(x=>x.name==="service_role"||x.id==="service_role");process.stdout.write(k?.api_key||"")}catch{}})' || true)"
+  SB_SERVICE="$(supabase projects api-keys --project-ref "$STAGING_REF" -o json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const k=JSON.parse(s).find(x=>x.name==="service_role"||x.id==="service_role");process.stdout.write(k?.api_key||"")}catch{}})' || true)"
 fi
 if [ -z "$SB_SERVICE" ]; then read -rsp "Clave de servicio de Supabase Staging: " SB_SERVICE; echo; fi
 VTOKEN=""
