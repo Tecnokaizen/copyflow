@@ -1,3 +1,4 @@
+import { orderWorkActivityText } from "@/lib/activity/order-work-activity";
 import { richTextToPlainText } from "@/lib/rich-text/html";
 import { formatOrderMoney } from "@/lib/orders/money";
 import type { ActivityItem } from "@/lib/orders/types";
@@ -66,7 +67,7 @@ function formatContentField(value: string | undefined) {
     case "notes":
       return "Notas";
     case "external_folder_url":
-      return "Enlace a Drive";
+      return "Ubicación externa de archivos";
     default:
       return "Contenido";
   }
@@ -157,6 +158,16 @@ export function formatActivityText(item: ActivityItem) {
   if (item.action === "order.status_changed") {
     const from = item.previous_values?.status_name ?? "—";
     const to = item.new_values?.status_name ?? "—";
+    // Addendum 02: transition made by the backend when the work sequence ends.
+    if (item.metadata?.automatic === true) {
+      const stage =
+        typeof item.metadata.stage_name === "string" && item.metadata.stage_name.trim()
+          ? item.metadata.stage_name.trim()
+          : null;
+      return stage
+        ? `${from} → ${to} · automático al completar la última etapa (${stage})`
+        : `${from} → ${to} · automático al completar la secuencia de trabajo`;
+    }
     return `${from} → ${to}`;
   }
 
@@ -241,7 +252,19 @@ export function formatActivityText(item: ActivityItem) {
   if (item.action === "order.total_changed") {
     const from = activityMoney(item.previous_values?.total_amount);
     const to = activityMoney(item.new_values?.total_amount);
-    return `Total: ${from} → ${to}`;
+    // set_order_manual_total_v1: the total stopped coming from the lines.
+    const leftItems = item.previous_values?.total_mode === "items" && item.new_values?.total_mode === "manual";
+    return leftItems ? `Total: ${from} → ${to} (importe directo; las partidas quedan como referencia)` : `Total: ${from} → ${to}`;
+  }
+
+  if (item.action === "order.items_replaced") {
+    const count = Number(item.new_values?.items_count);
+    const lines = Number.isInteger(count) && count >= 0 ? `${count} ${count === 1 ? "partida" : "partidas"}` : "Partidas";
+    if (item.new_values?.total_mode !== "items") return `Partidas guardadas como referencia: ${lines}`;
+    const from = activityMoney(item.previous_values?.total_amount);
+    const to = activityMoney(item.new_values?.total_amount);
+    const vat = item.new_values?.prices_include_tax === true ? "IVA incluido" : "IVA añadido";
+    return `Total por partidas (${lines}, ${vat}): ${from} → ${to}`;
   }
 
   if (item.action === "order.payment_recorded") {
@@ -257,6 +280,15 @@ export function formatActivityText(item: ActivityItem) {
   if (item.action === "order.file_deleted") {
     const filename = activityFileName(item.metadata);
     return filename ? `Archivo eliminado: ${filename}` : "Archivo eliminado";
+  }
+
+  const orderWork = orderWorkActivityText(
+    item.action,
+    item.previous_values as Record<string, unknown> | null,
+    item.new_values as Record<string, unknown> | null
+  );
+  if (orderWork) {
+    return orderWork;
   }
 
   return item.action;

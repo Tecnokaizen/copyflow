@@ -22,6 +22,8 @@ export type OrderClient = {
 };
 
 export type OrderStatus = {
+  active?: boolean;
+  sort_order?: number;
   id: string;
   code: string;
   name: string;
@@ -47,8 +49,15 @@ export type Order = {
   version: string;
   customer_notification_status: string;
   notes: string | null;
-  /** Optional external folder link (Drive, Dropbox, …). Complements Files/R2. */
+  /**
+   * «Ubicación externa de archivos»: free text (Drive/Dropbox URL, network
+   * path, reference). Complements Files/R2. Link it only when it is http(s).
+   */
   external_folder_url: string | null;
+  /** «Requiere factura»: true/false, null = Sin indicar. Optional in older payloads. */
+  invoice_required?: boolean | null;
+  /** «Factura entregada»: only meaningful when invoice_required is true. */
+  invoice_delivered?: boolean | null;
   client_id: string | null;
   status_id: string | null;
 
@@ -88,6 +97,10 @@ export type OrderResponse = {
   source_quote?: SourceQuote | null;
   /** True when the order comes from a quote the current user cannot read. */
   source_quote_restricted?: boolean;
+  /** SUR4 (contract §4): A1 features of the order page, decided by the server. */
+  features?: import("./order-features").OrderFeatures;
+  /** Order Detail Views V1: the tenant's view of this page (fallback classic). */
+  detail_view?: string;
   tenant: string;
   order: Order;
 };
@@ -117,6 +130,10 @@ export type ActivityItem = {
     client_name?: string | null;
     total_amount?: string | null;
     amount?: string | null;
+    total_mode?: string | null;
+    prices_include_tax?: boolean | null;
+    items_count?: number | null;
+    items_total?: string | null;
   } | null;
   new_values: {
     status_id?: string | null;
@@ -136,6 +153,10 @@ export type ActivityItem = {
     client_name?: string | null;
     total_amount?: string | null;
     amount?: string | null;
+    total_mode?: string | null;
+    prices_include_tax?: boolean | null;
+    items_count?: number | null;
+    items_total?: string | null;
   } | null;
   metadata: {
     reference?: string;
@@ -238,4 +259,6 @@ export type OrderDraft = {
   payment_status_id: string | null;
   delivery_method_id: string | null;
   customer_notification_status: string;
+  invoice_required: boolean | null;
+  invoice_delivered: boolean | null;
 };

@@ -15,10 +15,12 @@ import {
   OrderQuoteSituationValue,
 } from "@/components/orders/detail/order-quote-situation";
 import { formatFactLabel } from "@/lib/orders/fact-label";
+import { orderLabels, type OrderLabels } from "@/lib/orders/labels";
 import { assigneeOptionsWithCurrent } from "@/lib/team/assignee-eligibility";
 import { resolveOrderStatusId } from "@/lib/orders/draft";
 import { statusOptionsWithCurrent } from "@/lib/orders/status-options";
 import { resolveOrderQuoteSituation } from "@/lib/orders/quote-situation";
+import { externalLocationHref } from "@/lib/orders/external-folder-url";
 import {
   fromDateTimeLocalValue,
   toDateTimeLocalValue,
@@ -45,6 +47,8 @@ export function OrderProduction({
   sourceQuoteRestricted = false,
   onDraftChange,
   onDueAtInvalid,
+  labels = orderLabels({ custom: false }),
+  stickyNotes = false,
 }: {
   order: Order;
   draft: OrderDraft | null;
@@ -60,6 +64,10 @@ export function OrderProduction({
   sourceQuoteRestricted?: boolean;
   onDraftChange: (patch: Partial<OrderDraft>) => void;
   onDueAtInvalid?: (invalid: boolean) => void;
+  /** SUR4 (contract §5): «Instrucciones» or, with order_custom_labels, «Descripción». */
+  labels?: OrderLabels;
+  /** With order_sticky_notes the old notes field is shown as «Notas anteriores». */
+  stickyNotes?: boolean;
 }) {
   const [rejectedLocal, setRejectedLocal] = useState<string | null>(null);
   const quoteSituation = resolveOrderQuoteSituation({
@@ -72,10 +80,11 @@ export function OrderProduction({
 
   if (editing && draft) {
     return (
-      <SectionCard title="Producción" bodyClassName="px-5 py-2 sm:px-6">
-        <FactRow label="Instrucciones">
+      <SectionCard title="Trabajo" bodyClassName="px-5 py-2 sm:px-6">
+        <FactRow label={labels.description}>
           <RichTextEditor
-            ariaLabel="Instrucciones"
+            ariaLabel={labels.description}
+            textStyles
             value={draft.description}
             onChange={(value) => onDraftChange({ description: value })}
           />
@@ -155,11 +164,11 @@ export function OrderProduction({
             onChange={(value) => onDraftChange({ quote_status_id: value })}
           />
         </FactRow>
-        <FactRow label="Enlace a Drive">
+        <FactRow label="Ubicación externa de archivos">
           <DraftInput
-            type="url"
+            type="text"
             value={draft.external_folder_url}
-            placeholder="https://drive.google.com/..."
+            placeholder="Enlace de Drive, Dropbox o ruta de red..."
             onChange={(value) => onDraftChange({ external_folder_url: value })}
           />
         </FactRow>
@@ -197,24 +206,29 @@ export function OrderProduction({
   }
 
   const serviceName = order.service?.name;
+  // Network paths and plain references are shown as text, never as links.
+  const externalHref = externalLocationHref(order.external_folder_url);
 
   return (
-    <SectionCard title="Producción" bodyClassName="px-5 py-2 sm:px-6">
+    <SectionCard title="Trabajo" bodyClassName="px-5 py-2 sm:px-6">
       <div className="border-b border-border/60 py-4">
-        <div className="gc-fact-label">{formatFactLabel("Instrucciones")}</div>
+        <div className="gc-fact-label">{formatFactLabel(labels.description)}</div>
         {isRichTextEmpty(order.description) ? (
           <p className="mt-1.5 text-base text-muted-foreground">
-            Sin instrucciones
+            Sin {labels.description.toLowerCase()}
           </p>
         ) : (
           <RichTextContent
             value={order.description}
+            textStyles
             className="gc-fact-value mt-1.5 text-base font-medium leading-relaxed"
           />
         )}
         {isRichTextEmpty(order.notes) ? null : (
           <p className="mt-2 text-sm text-muted-foreground">
-            Hay notas internas más abajo.
+            {stickyNotes
+              ? "Hay notas anteriores más abajo."
+              : "Hay notas internas más abajo."}
           </p>
         )}
       </div>
@@ -227,23 +241,25 @@ export function OrderProduction({
       <FactRow label="Presupuesto">
         <OrderQuoteSituationValue situation={quoteSituation} />
       </FactRow>
-      <FactRow label="Enlace a Drive">
+      <FactRow label="Ubicación externa de archivos">
         {order.external_folder_url?.trim() ? (
           <div className="space-y-1">
-            <a
-              href={order.external_folder_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              Abrir carpeta externa
-            </a>
+            {externalHref ? (
+              <a
+                href={externalHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                Abrir carpeta externa
+              </a>
+            ) : null}
             <div className="break-all text-sm font-normal text-muted-foreground">
               {order.external_folder_url}
             </div>
           </div>
         ) : (
-          <FactValue value={null} empty="Sin enlace externo" />
+          <FactValue value={null} empty="Sin ubicación externa" />
         )}
       </FactRow>
     </SectionCard>

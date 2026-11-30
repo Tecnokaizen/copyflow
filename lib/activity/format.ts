@@ -1,3 +1,7 @@
+import {
+  isOrderWorkActivityAction,
+  orderWorkActivityHeadline,
+} from "@/lib/activity/order-work-activity";
 import { formatLeadTimeMinutes } from "@/lib/services/types";
 import { richTextToPlainText } from "@/lib/rich-text/html";
 import { assigneeActivityOption } from "@/lib/activity/filters";
@@ -16,7 +20,7 @@ const FIELD_LABELS: Record<string, string> = {
   title: "Título",
   description: "Descripción",
   notes: "Notas",
-  external_folder_url: "Enlace a Drive",
+  external_folder_url: "Ubicación externa de archivos",
   due_at: "Fecha de entrega",
   service_id: "Servicio",
   assigned_team_member_id: "Responsable",
@@ -407,6 +411,9 @@ function singleChange(
 }
 
 function extractChanges(event: ActivityEvent): FormattedChange[] {
+  if (isOrderWorkActivityAction(event.action)) {
+    return [];
+  }
   const prev = asRecord(event.previous_values);
   const next = asRecord(event.new_values);
   const field = changedField(event);
@@ -434,6 +441,13 @@ function extractChanges(event: ActivityEvent): FormattedChange[] {
       return [];
 
     case "order.total_changed":
+      return singleChange(
+        "Total",
+        asString(prev.total_amount) || "Sin definir",
+        asString(next.total_amount) || "Sin definir"
+      );
+
+    case "order.items_replaced":
       return singleChange(
         "Total",
         asString(prev.total_amount) || "Sin definir",
@@ -525,6 +539,15 @@ function extractChanges(event: ActivityEvent): FormattedChange[] {
 
 function headlineFor(event: ActivityEvent, entity: string) {
   const field = changedField(event);
+  const orderWork = orderWorkActivityHeadline(
+    event.action,
+    asRecord(event.previous_values),
+    asRecord(event.new_values),
+    entity
+  );
+  if (orderWork) {
+    return orderWork;
+  }
 
   switch (event.action) {
     case "order.created":
@@ -539,6 +562,8 @@ function headlineFor(event: ActivityEvent, entity: string) {
       return "Actualizó las notas internas";
     case "order.total_changed":
       return `Actualizó el total de ${entity}`;
+    case "order.items_replaced":
+      return `Actualizó las partidas de ${entity}`;
     case "order.payment_recorded":
       return `Registró una entrega a cuenta en ${entity}`;
     case "order.payment_voided":
@@ -550,8 +575,18 @@ function headlineFor(event: ActivityEvent, entity: string) {
         "un pedido";
       return `Convirtió ${entity} en el pedido ${orderReference}`;
     }
-    case "order.status_changed":
+    case "order.status_changed": {
+      // Addendum 02: transition made by the backend when the last step of the
+      // work sequence was marked done (metadata.automatic).
+      const metadata = asRecord(event.metadata);
+      if (metadata.automatic === true) {
+        const stage = asString(metadata.stage_name);
+        return stage
+          ? `Cambio automático de estado de ${entity} al completar la última etapa (${stage})`
+          : `Cambio automático de estado de ${entity} al completar la secuencia de trabajo`;
+      }
       return `Cambió el estado de ${entity}`;
+    }
     case "order.archived":
       return `Archivó el pedido ${entity}`;
     case "order.client_changed": {
@@ -581,7 +616,7 @@ function headlineFor(event: ActivityEvent, entity: string) {
         return `Cambió las notas de ${entity}`;
       }
       if (field === "external_folder_url") {
-        return `Cambió el enlace a Drive de ${entity}`;
+        return `Cambió la ubicación externa de archivos de ${entity}`;
       }
       return `Actualizó el contenido de ${entity}`;
     case "order.details_changed":
@@ -693,9 +728,10 @@ export function formatActivityEvent(event: ActivityEvent): FormattedActivity {
     "quote.file_deleted",
     "quote.internal_notes_updated",
     "order.total_changed",
+    "order.items_replaced",
     "order.payment_recorded",
     "order.payment_voided",
-  ].includes(event.action);
+  ].includes(event.action) || isOrderWorkActivityAction(event.action);
 
   const changes = extractChanges(event);
   const headline = known
