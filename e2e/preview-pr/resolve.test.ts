@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   PreviewResolveError,
+  assertReleaseGatePassed,
   assertSchemaCompatible,
   deploymentUrlFromStatuses,
   migrationChanges,
@@ -84,5 +85,23 @@ describe("e2e preview pr: schema compatibility", () => {
     throwsResolve(() => assertSchemaCompatible(changes, false), /schema_applied_in_staging/);
     assertSchemaCompatible(changes, true);
     assertSchemaCompatible([], false);
+  });
+});
+
+describe("e2e preview pr: release gate on the candidate sha", () => {
+  const ok = (name: string, extra: Record<string, unknown> = {}) => ({
+    name, status: "completed", conclusion: "success", head_sha: SHA, app: { slug: "github-actions" }, ...extra,
+  });
+  const APP = "App (guards, tests, types, lint, build)";
+  const DB = "Database (security invariants, tenant isolation)";
+  it("requires both release gate jobs completed with success on the exact sha", () => {
+    assertReleaseGatePassed([ok(APP), ok(DB), ok("kiosk-database", { conclusion: "failure" })], SHA);
+  });
+  it("refuses missing, failed, running, other-sha or non-Actions checks", () => {
+    throwsResolve(() => assertReleaseGatePassed([ok(APP)], SHA), /has not run/);
+    throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { conclusion: "failure" })], SHA), /has not passed/);
+    throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { status: "in_progress", conclusion: null })], SHA), /has not passed/);
+    throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { head_sha: "1".repeat(40) })], SHA), /has not run/);
+    throwsResolve(() => assertReleaseGatePassed([ok(APP), ok(DB, { app: { slug: "someone-else" } })], SHA), /has not run/);
   });
 });

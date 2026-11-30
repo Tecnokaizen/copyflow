@@ -27,7 +27,7 @@ Si no se rellenan entradas, el workflow se comporta como siempre: usa el alias.
 
 | Job | Secretos | Permisos | Qué hace |
 |---|---|---|---|
-| `resolve` | ninguno, sin entorno | `contents`, `pull-requests`, `deployments`: **read** | Rechaza que se lance desde una ref distinta de `main`. Lee el PR por API, sin hacer checkout del PR. Comprueba: que está abierto, que es del mismo repo (rechaza forks) y que `sha` es exactamente su cabeza. Busca el despliegue de GitHub `Preview` creado por `vercel[bot]` para ese SHA, con último estado `success`, y toma su `environment_url` inmutable (`copyflow-<id>-tecnokaizen.vercel.app`). Comprueba las migraciones del PR. |
+| `resolve` | ninguno, sin entorno | `contents`, `pull-requests`, `deployments`, `checks`: **read** | Rechaza que se lance desde una ref distinta de `main`. Lee el PR por API, sin hacer checkout del PR. Comprueba: que está abierto, que es del mismo repo (rechaza forks) y que `sha` es exactamente su cabeza. Busca el despliegue de GitHub `Preview` creado por `vercel[bot]` para ese SHA, con último estado `success`, y toma su `environment_url` inmutable (`copyflow-<id>-tecnokaizen.vercel.app`). Comprueba las migraciones del PR. |
 | `e2e` | `E2E_USER_PASSWORD`, `VERCEL_AUTOMATION_BYPASS_SECRET` (entorno `staging`, con revisores) | `contents`, `pull-requests`: **read** | Hace checkout de **`main`** (`github.sha`), nunca del PR. Ejecuta el guard en modo `pr-preview`, los recorridos y presupuestos/PDF. Después comprueba que la cabeza del PR no ha cambiado. |
 
 ## Controles
@@ -87,11 +87,18 @@ Propuesta, pendiente de aprobación:
 | Limpieza de datos sintéticos | Sin cambios respecto a V0 (no se borra). Script de terminal de confianza propuesto, pendiente de aprobación. |
 | Secretos y artefactos | Solo dos secretos, solo en el job con entorno `staging`. Artefactos redactados sin trazas. Ningún permiso `write` (no se amplía a `checks: write`). |
 
+## Revisión del SHA candidato antes de usar secretos (SDD-006)
+
+1. **Automática** (`resolve`, sin secretos): los jobs *App* y *Database* del release gate deben estar `completed/success` **en ese mismo SHA** y venir de `github-actions`. Si no han corrido, siguen en curso o han fallado, se aborta.
+2. **Humana** (entorno `staging`, revisores obligatorios): el resumen de `resolve` publica el enlace `compare/main...<sha>`. El revisor aprueba el despliegue al entorno **después de leer ese diff exacto**. El `run-name` muestra el PR y el SHA, así que la aprobación queda ligada a la versión revisada. Si la cabeza del PR cambia, el resultado no vale (comprobación final del job `e2e`).
+
+Esto complementa el filtro de autores de confianza. No añade permisos `write` ni toca configuración remota: la revisión humana usa la regla de revisores que el entorno `staging` ya tiene.
+
 ## Pruebas
 
 - `e2e/staging/guard.test.ts`, modo `pr-preview`:
   - acepta solo URLs inmutables del proyecto, con el tenant `e2e` por override;
   - rechaza alias, otros proyectos, Production, el SHA corto y modos desconocidos;
   - el tráfico solo puede ir al host del despliegue.
-- `e2e/preview-pr/resolve.test.ts`: PR del mismo repo y en su cabeza exacta, forks, autores no confiables y PRs cerrados, despliegue de `vercel[bot]` en `success`, URL inmutable y migraciones.
+- `e2e/preview-pr/resolve.test.ts`: PR del mismo repo y en su cabeza exacta, forks, autores no confiables, PRs cerrados, release gate no superado en el SHA, despliegue de `vercel[bot]` en `success`, URL inmutable y migraciones.
 - `ci/release-gate/production-safety.test.ts`: el workflow ampliado sigue cumpliendo las reglas de la excepción.

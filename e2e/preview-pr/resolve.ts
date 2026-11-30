@@ -41,6 +41,23 @@ export type PullRequest = {
 export type Deployment = { id: number; sha: string; environment: string; creator: { login: string } | null; created_at: string };
 export type DeploymentStatus = { state: string; environment_url?: string | null; created_at: string };
 export type PrFile = { filename: string; status: string };
+export type CheckRun = { name: string; status: string; conclusion: string | null; head_sha: string; app?: { slug?: string } | null };
+
+/** Release gate jobs that must have passed on the candidate SHA before secrets are used. */
+export const REQUIRED_CHECKS = [
+  "App (guards, tests, types, lint, build)",
+  "Database (security invariants, tenant isolation)",
+] as const;
+
+export function assertReleaseGatePassed(runs: CheckRun[], sha: string): void {
+  for (const name of REQUIRED_CHECKS) {
+    const run = runs.filter((r) => r.name === name && r.head_sha === sha && r.app?.slug === "github-actions");
+    if (run.length === 0) throw new PreviewResolveError(`release gate check "${name}" has not run on this sha`);
+    if (run.some((r) => r.status !== "completed" || r.conclusion !== "success")) {
+      throw new PreviewResolveError(`release gate check "${name}" has not passed on this sha`);
+    }
+  }
+}
 
 export function validatePullRequest(pr: PullRequest, requestedSha: string, repo = REPO): void {
   if (!SHA.test(requestedSha)) throw new PreviewResolveError("sha must be a full 40-hex commit SHA");
@@ -123,6 +140,9 @@ async function main() {
   const statuses = await gh<DeploymentStatus[]>(`/repos/${REPO}/deployments/${deployment.id}/statuses?per_page=20`, token);
   const baseUrl = deploymentUrlFromStatuses(statuses);
 
+  const checks = await gh<{ check_runs: CheckRun[] }>(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`, token);
+  assertReleaseGatePassed(checks.check_runs, sha);
+
   const files = await gh<PrFile[]>(`/repos/${REPO}/pulls/${prNumber}/files?per_page=100`, token);
   if (files.length >= 100) throw new PreviewResolveError("PR has 100+ files; schema check cannot be exhaustive");
   const changes = migrationChanges(files);
@@ -133,7 +153,7 @@ async function main() {
   if (outputFile) appendFileSync(outputFile, Object.entries(outputs).map(([k, v]) => `${k}=${v}\n`).join(""));
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
-    appendFileSync(summary, `### E2E Preview por PR\n\n| | |\n|---|---|\n| PR | #${prNumber} (${pr.head.ref}) |\n| SHA | \`${sha}\` |\n| Despliegue | ${baseUrl} |\n| Migraciones en el PR | ${changes.length}${changes.length ? " (confirmadas en Staging)" : ""} |\n`);
+    appendFileSync(summary, `### E2E Preview por PR\n\n| | |\n|---|---|\n| PR | #${prNumber} (${pr.head.ref}) |\n| SHA | \`${sha}\` |\n| Despliegue | ${baseUrl} |\n| Migraciones en el PR | ${changes.length}${changes.length ? " (confirmadas en Staging)" : ""} |\n| Release gate en el SHA | superado |\n\n**Antes de aprobar el entorno \`staging\`, revisar el diff exacto:** https://github.com/${REPO}/compare/main...${sha}\n`);
   }
   console.log(JSON.stringify(outputs));
 }
