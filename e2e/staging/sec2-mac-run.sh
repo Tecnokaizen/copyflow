@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# SEC-2 · lanzamiento único desde el terminal real del Mac mini (SDD-017/018/019).
+# SEC-2 · lanzamiento único desde el terminal real del Mac mini (SDD-017/018/019/020).
 #
 #   cd <repo copyflow> && bash sec2-mac-run.sh <SHA_COMPLETO>                        # ejecución completa
 #   cd <repo copyflow> && bash sec2-mac-run.sh <SHA_COMPLETO> --recover <ID_8_HEX>   # solo recuperación
 #
-# Orden: SHA remoto → comprobaciones de Vercel (token, equipo, candidato, variables de Resend, bypass) →
+# Orden: SHA remoto → comprobaciones de Vercel con `vercel api` y la sesión del CLI (sesión, equipo, candidato, variables de Resend, bypass) →
 # worktree → dependencias fijadas → credenciales de Supabase/Gmail → ejecución → recuperación garantizada
 # (antes de borrar el worktree) → informe redactado.
 # Los secretos solo viven en el proceso que los necesita; nada se imprime ni va en argumentos.
@@ -19,14 +19,14 @@ BRANCH="fix/security-invitation-credentials"
 # La ref de Staging no se escribe en el repo (regla del release gate): se compara por SHA-256, como e2e/staging/guard.ts
 STAGING_REF_SHA256="1ed7ef14691983eb74c525e6cd3aaf55da28d3a00fd65f9fb0a75d3790a15683"
 PROJECT_ID="prj_wtJJCC81akxbIutp3sg0OK9dZIoB"
-TEAM_ID="team_RXXeVjLcqaaHxHD9oNkM7CfP"
 MAIL_BASE="tecnokaizen@gmail.com"
 IMAPFLOW_VERSION="2.12.2"
 IMAPFLOW_INTEGRITY="sha512-GnccN3rytpmsbEriYi3R1gLqWnXH2Dp4iAWYcY3sAUNRZ2zpBz8qSB0YSDTa58NSeTA6VGlAPMfbauQo0gnUGA=="
 STAMP="$(date +%Y%m%d-%H%M%S)"
 WORK="$(mktemp -d)"; TREE="$WORK/copyflow-sec2"; TOOLS="$WORK/tools"
 REPORT="$HOME/sec2-informe-${SHA:0:7}-$STAMP.txt"; : > "$REPORT"
-CHILD=""; RC=1; RUN_ID="$RECOVER_ID"; VTOKEN=""
+CHILD=""; RC=1; RUN_ID="$RECOVER_ID"
+VC="vercel@68.0.0"; VSCOPE="tecnokaizen"   # CLI oficial fijado; sin tokens ni lectura de auth.json
 on_signal() { echo "Señal recibida: se detiene la ejecución y se recupera." | tee -a "$REPORT"; if [ -n "$CHILD" ]; then kill -TERM "$CHILD" 2>/dev/null || true; fi; }
 trap on_signal INT TERM
 cleanup_tree() { cd "$REPO" 2>/dev/null || true; git worktree remove --force "$TREE" >/dev/null 2>&1 || true; rm -rf "$WORK"; }
@@ -45,26 +45,28 @@ else
 fi
 
 # ---------- 2 · Vercel (antes de instalar nada y de pedir credenciales de Supabase/Gmail) ----------
-# pre.mjs distingue: token inválido/caducado (GET /v2/user), token sin acceso al equipo/proyecto (GET /v9/projects),
-# y problemas del candidato. Registra HTTP, código y mensaje de Vercel, redactados. Códigos de salida: 0 ok, 3 aborta
-# sin haber creado nada, 4 problema de autenticación (se ofrece un token explícito).
+# pre.mjs usa `npx vercel@68.0.0 api` (sesión existente del CLI; sin tokens ni auth.json). Distingue: CLI sin sesión (GET /v2/user),
+# equipo/proyecto inaccesible (GET /v9/projects) y problemas del candidato. Registra el paso y el mensaje del CLI, redactados.
+# Códigos de salida: 0 ok, 3 aborta sin haber creado nada, 4 problema de sesión/acceso.
 if [ -z "$RECOVER_ID" ]; then
-echo "2/6 Vercel: token, equipo, candidato, variables de Resend y bypass"
+echo "2/6 Vercel (vercel api): sesión, equipo, candidato, variables de Resend y bypass"
 cat > "$WORK/pre.mjs" <<'NODE'
+import { execFile } from "node:child_process";
 import { writeFileSync } from "node:fs";
-const { VTOKEN, PROJECT_ID, TEAM_ID, SHA, BRANCH, PRE_OUT } = process.env;
-const scrub = (t) => String(t ?? "").split(VTOKEN).join("[REDACTADO]").replace(/Bearer\s+\S+/gi, "Bearer [REDACTADO]").slice(0, 300);
-class VErr extends Error { constructor(step, status, code, msg) { super(msg); this.step = step; this.status = status; this.vcode = code; } }
-const api = async (step, p, team = true) => {
-  const url = `https://api.vercel.com${p}${team ? `${p.includes("?") ? "&" : "?"}teamId=${TEAM_ID}` : ""}`;
-  const r = await fetch(url, { headers: { authorization: `Bearer ${VTOKEN}` } });
-  if (!r.ok) { let b = {}; try { b = await r.json(); } catch {} throw new VErr(step, r.status, b?.error?.code ?? "?", scrub(b?.error?.message ?? r.statusText)); }
-  return r.json();
-};
+const { VC, VSCOPE, PROJECT_ID, SHA, BRANCH, PRE_OUT } = process.env;
+const scrub = (t) => String(t ?? "").replace(/Bearer\s+\S+/gi, "Bearer [REDACTADO]").replace(/\b(vcp|vercel)_[A-Za-z0-9]{16,}\b/g, "[REDACTADO]").replace(/\s+/g, " ").slice(0, 400);
+class VErr extends Error { constructor(step, msg) { super(msg); this.step = step; } }
+const api = (step, path, scoped = true) => new Promise((resolve, reject) => {
+  const args = ["--yes", VC, "api", path, ...(scoped ? ["--scope", VSCOPE] : []), "--raw"];
+  execFile("npx", args, { maxBuffer: 8 * 1024 * 1024, timeout: 120_000 }, (e, stdout, stderr) => {
+    if (e) return reject(new VErr(step, scrub(`${stderr || ""} ${e.message}`)));
+    try { resolve(JSON.parse(stdout)); } catch { reject(new VErr(step, `respuesta no JSON: ${scrub(stdout).slice(0, 120)}`)); }
+  });
+});
 const abort = (m, code = 3) => { console.log(`ABORTA (previo, sin crear nada): ${scrub(m)}`); process.exit(code); };
 try {
-  await api("token (GET /v2/user)", "/v2/user", false).catch((e) => { throw e instanceof VErr ? Object.assign(e, { auth: "el token es inválido, está caducado o fue revocado" }) : e; });
-  const proj = await api("equipo/proyecto (GET /v9/projects)", `/v9/projects/${PROJECT_ID}`).catch((e) => { throw e instanceof VErr ? Object.assign(e, { auth: "el token es válido pero no tiene acceso al equipo/proyecto (scope del token o SSO del equipo)" }) : e; });
+  await api("sesión del CLI (GET /v2/user)", "/v2/user", false).catch((e) => { throw Object.assign(e, { auth: "el Vercel CLI no tiene sesión válida: ejecuta «npx --yes vercel@68.0.0 login» y vuelve a lanzar" }); });
+  const projRes = await api("equipo/proyecto (GET /v9/projects)", `/v9/projects/${PROJECT_ID}`).catch((e) => { throw Object.assign(e, { auth: `la sesión del CLI no accede al proyecto con el scope ${VSCOPE}` }); });
   const list = await api("deployments (GET /v6/deployments)", `/v6/deployments?projectId=${PROJECT_ID}&sha=${SHA}&limit=20`);
   const dep = (list.deployments ?? []).find((d) => d.state === "READY" && d.target !== "production" && d.meta?.githubCommitRef === BRANCH);
   if (!dep) abort("no hay un deployment Preview READY de la rama en ese SHA (espera al build)");
@@ -76,40 +78,24 @@ try {
   if (mine.length !== 2) abort("faltan RESEND_API_KEY/EMAIL_FROM de la rama");
   const lastEnv = Math.max(...mine.map((e) => e.updatedAt ?? e.createdAt));
   if (!(dep.created > lastEnv)) abort(`el deployment (${new Date(dep.created).toISOString()}) no es posterior a las variables de Resend (${new Date(lastEnv).toISOString()}); hay que redesplegar la rama`);
-  const bypass = Object.entries(proj.protectionBypass ?? {}).find(([, v]) => v.scope === "automation-bypass")?.[0];
+  const bypass = Object.entries(projRes.protectionBypass ?? {}).find(([, v]) => v.scope === "automation-bypass")?.[0];
   if (!bypass) abort("no hay secreto de bypass de automatización en el proyecto");
   const probe = await fetch(`https://${dep.url}/auth/login`, { redirect: "manual", headers: { "x-vercel-protection-bypass": bypass } });
   if (probe.status !== 200) abort(`el bypass no da acceso al candidato (HTTP ${probe.status})`);
-  writeFileSync(PRE_OUT, JSON.stringify({ url: dep.url, alias }), { mode: 0o600 });
-  console.log(`Vercel OK: token y equipo válidos; candidato READY y posterior a las variables de Resend; bypass operativo`);
+  writeFileSync(PRE_OUT, JSON.stringify({ url: dep.url, alias, bypass }), { mode: 0o600 });
+  console.log("Vercel OK: sesión y equipo válidos; candidato READY y posterior a las variables de Resend; bypass operativo");
 } catch (e) {
   if (e instanceof VErr) {
-    console.log(`Vercel API: ${e.step} → HTTP ${e.status} code=${e.vcode} message=${e.message}`);
+    console.log(`vercel api: ${e.step} → ${e.message}`);
     if (e.auth) { console.log(`ABORTA (previo, sin crear nada): ${e.auth}`); process.exit(4); }
-    abort(`error de la API de Vercel en ${e.step}`);
+    abort(`error de vercel api en ${e.step}`);
   }
   abort(`error inesperado: ${e?.message ?? e}`);
 }
 NODE
-run_pre() { # $1 = token; registra en el informe (redactado)
-  set +e
-  VTOKEN="$1" PROJECT_ID="$PROJECT_ID" TEAM_ID="$TEAM_ID" SHA="$SHA" BRANCH="$BRANCH" PRE_OUT="$WORK/pre.json" node "$WORK/pre.mjs" 2>&1 | tee -a "$REPORT"
-  PRE_RC=${PIPESTATUS[0]}; set -e
-}
-# a) token del Vercel CLI; se refresca antes con `vercel whoami` (los tokens OAuth del CLI caducan y devuelven 403)
-if command -v vercel >/dev/null 2>&1; then vercel whoami >/dev/null 2>&1 || true; fi
-for f in "$HOME/Library/Application Support/com.vercel.cli/auth.json" "$HOME/.local/share/com.vercel.cli/auth.json"; do
-  if [ -f "$f" ]; then VTOKEN="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).token||"")' "$f")"; break; fi
-done
-PRE_RC=4
-if [ -n "$VTOKEN" ]; then run_pre "$VTOKEN"; else echo "Vercel CLI sin token reutilizable." | tee -a "$REPORT"; fi
-# b) si es un problema de autenticación, token explícito por prompt oculto (una sola vez)
-if [ "$PRE_RC" -eq 4 ]; then
-  echo "El token del Vercel CLI no sirve. Crea uno en https://vercel.com/account/tokens con scope «Tecnokaizen» y caducidad de 1 día (se puede borrar después):" | tee -a "$REPORT"
-  read -rsp "Token de Vercel (sin eco): " VTOKEN; echo
-  [ -n "$VTOKEN" ] || { echo "ABORTA (previo, sin crear nada): sin token de Vercel" | tee -a "$REPORT"; exit 1; }
-  run_pre "$VTOKEN"
-fi
+set +e
+VC="$VC" VSCOPE="$VSCOPE" PROJECT_ID="$PROJECT_ID" SHA="$SHA" BRANCH="$BRANCH" PRE_OUT="$WORK/pre.json" node "$WORK/pre.mjs" 2>&1 | tee -a "$REPORT"
+PRE_RC=${PIPESTATUS[0]}; set -e
 [ "$PRE_RC" -eq 0 ] || { echo "Informe: $REPORT"; exit "$PRE_RC"; }
 fi
 
@@ -147,7 +133,7 @@ run_recovery() { # solo necesita Staging; los secretos van por entorno del subpr
   ) 2>&1 | tee -a "$REPORT"
 }
 redact_report() { # defensa adicional: ningún secreto conocido puede quedar en el informe
-  S1="$SB_SERVICE" S2="$VTOKEN" S3="$IMAP_PASS" R="$REPORT" node -e '
+  S1="$SB_SERVICE" S2="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).bypass||"")}catch{}' "$WORK/pre.json" 2>/dev/null)" S3="$IMAP_PASS" R="$REPORT" node -e '
     const fs=require("fs");let t=fs.readFileSync(process.env.R,"utf8");
     for(const k of ["S1","S2","S3"]){const v=process.env[k];if(v&&v.length>6)t=t.split(v).join("[REDACTADO]")}
     fs.writeFileSync(process.env.R,t,{mode:0o600})'
@@ -159,20 +145,14 @@ echo "5/6 Ejecución"
 cat > "$WORK/launch.mjs" <<'NODE'
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-const { VTOKEN, PROJECT_ID, TEAM_ID, SHA, TREE, PRE_OUT } = process.env;
-const fail = (m) => { console.log(`ABORTA (previo, sin crear nada): ${m}`); process.exit(3); };
+const { VSCOPE, VC, PROJECT_ID, SHA, TREE, PRE_OUT } = process.env;
 const pre = JSON.parse(readFileSync(PRE_OUT, "utf8"));
-const r = await fetch(`https://api.vercel.com/v9/projects/${PROJECT_ID}?teamId=${TEAM_ID}`, { headers: { authorization: `Bearer ${VTOKEN}` } });
-if (!r.ok) fail(`no se pudo recuperar el bypass (HTTP ${r.status})`);
-const proj = await r.json();
-const bypass = Object.entries(proj.protectionBypass ?? {}).find(([, v]) => v.scope === "automation-bypass")?.[0];
-if (!bypass) fail("no hay secreto de bypass de automatización en el proyecto");
-// entorno mínimo para el script: solo lo necesario, nada heredado
+// entorno mínimo para el script: solo lo necesario, nada heredado. Vercel va por `vercel api` (sesión del CLI en HOME), sin token.
 const env = { PATH: process.env.PATH, HOME: process.env.HOME,
   SEC2_SUPABASE_URL: process.env.SB_URL, SEC2_SERVICE_ROLE_KEY: process.env.SB_SERVICE, SEC2_ANON_KEY: process.env.SB_ANON,
   SEC2_CANDIDATE_URL: `https://${pre.url}`, SEC2_BRANCH_URL: `https://${pre.alias}`, SEC2_EXPECTED_SHA: SHA, SEC2_VERCEL_PROJECT_ID: PROJECT_ID,
-  VERCEL_TOKEN: VTOKEN, VERCEL_TEAM_ID: TEAM_ID, VERCEL_AUTOMATION_BYPASS_SECRET: bypass,
-  SEC2_MAIL_BASE: process.env.MAIL_BASE, SEC2_RUN_AUTHORIZED_BY: "Rubén Calvo (SDD-019)",
+  SEC2_VERCEL_CLI_SCOPE: VSCOPE, SEC2_VERCEL_CLI_VERSION: VC.replace(/^vercel@/, ""), VERCEL_AUTOMATION_BYPASS_SECRET: pre.bypass,
+  SEC2_MAIL_BASE: process.env.MAIL_BASE, SEC2_RUN_AUTHORIZED_BY: "Rubén Calvo (SDD-020)",
   ...(process.env.IMAP_PASS ? { SEC2_IMAP_HOST: "imap.gmail.com", SEC2_IMAP_USER: process.env.MAIL_BASE, SEC2_IMAP_PASS: process.env.IMAP_PASS, SEC2_TOOLS_DIR: process.env.TOOLS } : {}) };
 const child = spawn(`${TREE}/node_modules/.bin/tsx`, [`${TREE}/e2e/staging/sec2-invitations.ts`], { env, cwd: TREE, stdio: "inherit" });
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => child.kill("SIGTERM"));
@@ -181,7 +161,7 @@ NODE
 FIFO="$WORK/out.fifo"; mkfifo "$FIFO"
 tee -a "$REPORT" < "$FIFO" & TEE_PID=$!
 set +e
-SB_URL="$SB_URL" SB_ANON="$SB_ANON" SB_SERVICE="$SB_SERVICE" VTOKEN="$VTOKEN" PROJECT_ID="$PROJECT_ID" TEAM_ID="$TEAM_ID" \
+SB_URL="$SB_URL" SB_ANON="$SB_ANON" SB_SERVICE="$SB_SERVICE" VSCOPE="$VSCOPE" VC="$VC" PROJECT_ID="$PROJECT_ID" \
 SHA="$SHA" MAIL_BASE="$MAIL_BASE" IMAP_PASS="$IMAP_PASS" TOOLS="$TOOLS" TREE="$TREE" PRE_OUT="$WORK/pre.json" \
   node "$WORK/launch.mjs" > "$FIFO" 2>&1 &
 CHILD=$!
@@ -219,5 +199,5 @@ if [ "$RECOVERY_OK" -eq 0 ]; then
 fi
 
 echo "Informe redactado: $REPORT (exit=$RC; 0 = escenarios PASS y limpieza verificada)"
-unset SB_SERVICE SB_ANON VTOKEN IMAP_PASS
+unset SB_SERVICE SB_ANON IMAP_PASS
 exit "$RC"

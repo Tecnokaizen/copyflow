@@ -10,7 +10,8 @@
  *   SEC2_BRANCH_URL           alias de rama (VERCEL_BRANCH_URL) que irá en los enlaces del correo
  *   SEC2_EXPECTED_SHA         SHA autorizado
  *   SEC2_VERCEL_PROJECT_ID    id del proyecto Vercel de Copyflow
- *   VERCEL_TOKEN              solo lectura (+ VERCEL_TEAM_ID opcional)
+ *   SEC2_VERCEL_CLI_SCOPE     slug del equipo: consulta Vercel con `vercel api` y la sesión del CLI (preferente)
+ *   VERCEL_TOKEN              alternativa sin CLI: token (+ VERCEL_TEAM_ID opcional)
  *   Recuperación tras una interrupción: SEC2_CLEANUP_RUN=<id de 8 hex impreso al inicio>
  *   VERCEL_AUTOMATION_BYPASS_SECRET   solo se envía al host candidato verificado
  *   SEC2_MAIL_BASE            buzón de pruebas, p. ej. pruebas@dominio.tld
@@ -55,6 +56,15 @@ const bareHttps = (name: string, raw: string) => {
   return u;
 };
 async function vercel(path: string): Promise<Record<string, unknown>> {
+  // Modo CLI (preferente, SDD-019): `vercel api` con la sesión existente del CLI; no hay token en este proceso.
+  const cliScope = env.SEC2_VERCEL_CLI_SCOPE?.trim();
+  if (cliScope) {
+    const { execFile } = await import("node:child_process");
+    const out = await new Promise<string>((resolve, reject) =>
+      execFile("npx", ["--yes", `vercel@${env.SEC2_VERCEL_CLI_VERSION?.trim() || "68.0.0"}`, "api", path, "--scope", cliScope, "--raw"], { maxBuffer: 8 * 1024 * 1024, timeout: 120_000 }, (e, stdout) => (e ? reject(e) : resolve(stdout))).on("error", reject),
+    ).catch(() => { throw new StagingGuardError(`vercel api (CLI) ${path.split("?")[0].replace(/\/[^/]*$/, "/…")} failed`); });
+    try { return JSON.parse(out) as Record<string, unknown>; } catch { throw new StagingGuardError("vercel api (CLI) returned a non-JSON response"); }
+  }
   const team = env.VERCEL_TEAM_ID?.trim();
   const res = await fetch(`https://api.vercel.com${path}${team ? `${path.includes("?") ? "&" : "?"}teamId=${encodeURIComponent(team)}` : ""}`, {
     headers: { authorization: `Bearer ${remember(need("VERCEL_TOKEN"))}` }, redirect: "error",
