@@ -125,9 +125,29 @@ if [ -z "$SB_SERVICE" ]; then read -rsp "Clave de servicio de Supabase Staging: 
 IMAP_PASS=""
 if [ -z "$RECOVER_ID" ]; then read -rsp "Contraseña de aplicación de Gmail (${MAIL_BASE}; vacía = pegar cada enlace a mano): " IMAP_PASS; echo; fi
 
+# Preflight de Supabase (solo lectura) con el MISMO entorno de red que verá el script: sin crear nada.
+cat > "$WORK/sbpre.mjs" <<'NODE'
+const { SB_URL, SB_SERVICE, SB_ANON } = process.env;
+const det = (e) => { const c = e?.cause; return `${e?.name ?? "Error"}: ${e?.message ?? ""}${c ? ` | causa: ${c.code ?? ""} ${c.message ?? ""}` : ""}`.split(SB_SERVICE).join("[REDACTADO]").slice(0, 300); };
+const get = async (name, path, key) => {
+  try { const r = await fetch(`${SB_URL}${path}`, { headers: { apikey: key, authorization: `Bearer ${key}` } }); if (!r.ok) throw new Error(`HTTP ${r.status}`); console.log(`Supabase ${name}: OK`); }
+  catch (e) { console.log(`ABORTA (previo, sin crear nada): Supabase ${name} falló → ${det(e)}`); process.exit(3); }
+};
+await get("Auth health", "/auth/v1/health", SB_ANON);
+await get("REST (service role, lectura)", "/rest/v1/tenants?select=id&limit=1", SB_SERVICE);
+await get("Auth admin (service role, lectura)", "/auth/v1/admin/users?page=1&per_page=1", SB_SERVICE);
+NODE
+run_sbpre() {
+  ( for v in $(compgen -e); do case "$v" in PATH|HOME|TERM|TMPDIR|LANG|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|ALL_PROXY|http_proxy|https_proxy|no_proxy|all_proxy|NODE_USE_ENV_PROXY|NODE_EXTRA_CA_CERTS|NODE_OPTIONS|SSL_CERT_FILE|SSL_CERT_DIR) ;; *) unset "$v" ;; esac; done
+    export SB_URL SB_SERVICE SB_ANON; exec node "$WORK/sbpre.mjs" ) 2>&1 | tee -a "$REPORT"
+}
+set +e; run_sbpre; SBPRE_RC=${PIPESTATUS[0]}; set -e
+[ "$SBPRE_RC" -eq 0 ] || { echo "Informe: $REPORT"; exit 3; }
+
 run_recovery() { # solo necesita Staging; los secretos van por entorno del subproceso, nunca por argv
   (
-    for v in $(compgen -e); do case "$v" in PATH|HOME|TERM|TMPDIR|LANG) ;; *) unset "$v" ;; esac; done
+    # se conservan solo variables de conectividad (proxy, CA, NODE_OPTIONS); nunca credenciales
+    for v in $(compgen -e); do case "$v" in PATH|HOME|TERM|TMPDIR|LANG|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|ALL_PROXY|http_proxy|https_proxy|no_proxy|all_proxy|NODE_USE_ENV_PROXY|NODE_EXTRA_CA_CERTS|NODE_OPTIONS|SSL_CERT_FILE|SSL_CERT_DIR) ;; *) unset "$v" ;; esac; done
     export SEC2_CLEANUP_RUN="$1" SEC2_SUPABASE_URL="$SB_URL" SEC2_SERVICE_ROLE_KEY="$SB_SERVICE" SEC2_MAIL_BASE="$MAIL_BASE"
     exec "$TREE/node_modules/.bin/tsx" "$TREE/e2e/staging/sec2-invitations.ts"
   ) 2>&1 | tee -a "$REPORT"
@@ -148,7 +168,9 @@ import { readFileSync } from "node:fs";
 const { VSCOPE, VC, PROJECT_ID, SHA, TREE, PRE_OUT } = process.env;
 const pre = JSON.parse(readFileSync(PRE_OUT, "utf8"));
 // entorno mínimo para el script: solo lo necesario, nada heredado. Vercel va por `vercel api` (sesión del CLI en HOME), sin token.
-const env = { PATH: process.env.PATH, HOME: process.env.HOME,
+const NET = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy", "NODE_USE_ENV_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS", "SSL_CERT_FILE", "SSL_CERT_DIR", "LANG", "TMPDIR", "TERM"];
+const net = Object.fromEntries(NET.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+const env = { ...net, PATH: process.env.PATH, HOME: process.env.HOME,
   SEC2_SUPABASE_URL: process.env.SB_URL, SEC2_SERVICE_ROLE_KEY: process.env.SB_SERVICE, SEC2_ANON_KEY: process.env.SB_ANON,
   SEC2_CANDIDATE_URL: `https://${pre.url}`, SEC2_BRANCH_URL: `https://${pre.alias}`, SEC2_EXPECTED_SHA: SHA, SEC2_VERCEL_PROJECT_ID: PROJECT_ID,
   SEC2_VERCEL_CLI_SCOPE: VSCOPE, SEC2_VERCEL_CLI_VERSION: VC.replace(/^vercel@/, ""), VERCEL_AUTOMATION_BYPASS_SECRET: pre.bypass,
@@ -194,7 +216,7 @@ redact_report
 if [ -n "$RECOVER_ID" ] && [ "$RECOVERY_OK" -eq 1 ]; then RC=0; fi
 if [ "$RECOVERY_OK" -eq 0 ]; then
   NOTE="$HOME/sec2-recuperacion-$RUN_ID.txt"
-  printf 'La limpieza del run %s NO se pudo verificar.\nReanudar: cd %s && bash sec2-mac-run.sh %s --recover %s\nInforme: %s\n' "$RUN_ID" "$REPO" "$SHA" "$RUN_ID" "$REPORT" | tee "$NOTE"
+  printf 'La limpieza del run %s NO se pudo verificar. Reanudar (el lanzador se vuelve a descargar del commit exacto):\ncd %s && SHA=%s && L="$(mktemp -d)/sec2-mac-run.sh" && gh api -H "Accept: application/vnd.github.raw" "repos/Tecnokaizen/copyflow/contents/e2e/staging/sec2-mac-run.sh?ref=$SHA" > "$L" && bash "$L" "$SHA" --recover %s\nInforme: %s\n' "$RUN_ID" "$REPO" "$SHA" "$RUN_ID" "$REPORT" | tee "$NOTE"
   RC=1
 fi
 

@@ -203,26 +203,41 @@ async function login(actor: Actor, supabaseUrl: string, anon: string, email: str
 
 // ---------- limpieza: idempotente, solo recursos de esta ejecución, recuperable por id de ejecución ----------
 type Admin = SupabaseClient;
+/** Causa real de un fallo del SDK (nombre, estado, código, mensaje y código de red como ENOTFOUND/CERT_*). Sin secretos: pasa por scrub. */
+const sbDetail = (e: unknown): string => {
+  const x = e as { name?: string; status?: number; code?: string; message?: string; cause?: { code?: string; message?: string }; originalError?: { cause?: { code?: string; message?: string } } } | null;
+  const c = x?.cause ?? x?.originalError?.cause;
+  return scrub([x?.name, x?.status, x?.code, x?.message, c?.code, c?.message].filter((v) => v !== undefined && v !== "").join("|").slice(0, 240));
+};
+/** Preflight real de Supabase antes de crear nada: REST (service role, lectura) y Auth (health + admin listUsers, lectura). */
+async function supabasePreflight(admin: SupabaseClient, supabaseUrl: string, anon: string) {
+  const t = await admin.from("tenants").select("id").limit(1);
+  if (t.error) throw new Error(`preflight_rest:${sbDetail(t.error)}`);
+  const u = await admin.auth.admin.listUsers({ page: 1, perPage: 1 });
+  if (u.error) throw new Error(`preflight_auth_admin:${sbDetail(u.error)}`);
+  const h = await fetch(`${supabaseUrl}/auth/v1/health`, { headers: { apikey: anon } }).catch((e: unknown) => { throw new Error(`preflight_auth_health:${sbDetail(e)}`); });
+  if (!h.ok) throw new Error(`preflight_auth_health:HTTP ${h.status}`);
+}
 type Owned = { users: Set<string>; emails: Set<string>; tenants: Set<string>; slugs: Set<string> };
 async function cleanup(admin: Admin, owned: Owned): Promise<string[]> {
   const left: string[] = [];
   // 1 · tenants por id y por slug exacto de la ejecución (el RPC pudo fallar tras crear la fila)
   const { data: bySlug, error: slugErr } = await admin.from("tenants").select("id,slug").in("slug", [...owned.slugs]);
-  if (slugErr) left.push(`read_error:tenants:${slugErr.code ?? "?"}`);
+  if (slugErr) left.push(`read_error:tenants:${sbDetail(slugErr)}`);
   for (const t of bySlug ?? []) owned.tenants.add(t.id as string);
   for (const id of owned.tenants) { const { error } = await admin.from("tenants").delete().eq("id", id); if (error) left.push(`tenant:${id}`); }
   // 2 · usuarios: se RECOGEN primero (lectura completa) y después se borran; solo ids registrados o emails exactos de la ejecución
   const found = new Set(owned.users);
   for (let page = 1; ; page++) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
-    if (error) { left.push("read_error:listUsers"); break; }
+    if (error) { left.push(`read_error:listUsers:${sbDetail(error)}`); break; }
     for (const u of data.users) if (u.email && owned.emails.has(u.email.toLowerCase())) found.add(u.id);
     if (data.users.length < 200) break;
   }
   for (const id of found) { const { error } = await admin.auth.admin.deleteUser(id); if (error && error.status !== 404) left.push(`user:${id}`); }
   // 3 · verificación final: un error de lectura es un fallo, nunca «sin residuos»
   const { data: t2, error: te } = await admin.from("tenants").select("id").in("slug", [...owned.slugs]);
-  if (te) left.push(`read_error:verify_tenants:${te.code ?? "?"}`); else for (const t of t2 ?? []) left.push(`tenant:${t.id as string}`);
+  if (te) left.push(`read_error:verify_tenants:${sbDetail(te)}`); else for (const t of t2 ?? []) left.push(`tenant:${t.id as string}`);
   for (const id of found) {
     const { data, error } = await admin.auth.admin.getUserById(id);
     if (error && error.status !== 404) left.push(`read_error:verify_user:${id}`); else if (data?.user) left.push(`user:${id}`);
@@ -248,6 +263,8 @@ async function main() {
     process.exitCode = left.length ? 1 : 0; return;
   }
   const { supabaseUrl, candidate } = await guardTargets();
+  await supabasePreflight(admin, supabaseUrl, need("SEC2_ANON_KEY"));
+  say("preflight Supabase (REST y Auth) OK");
   const run = `${runId()}-${randomBytes(4).toString("hex")}`;
   const short = createHash("sha256").update(run).digest("hex").slice(0, 8);
   const owned = ownedFor(short, mlocal, mdomain);
@@ -264,7 +281,7 @@ async function main() {
   const newPassword = () => remember(randomBytes(24).toString("base64url"));
   const mkUser = async (email: string, password: string) => {
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { sec2_run: short } });
-    if (error || !data.user) throw new Error(`createUser:${error?.status ?? "?"}`);
+    if (error || !data.user) throw new Error(`createUser:${error ? sbDetail(error) : "sin usuario"}`);
     owned.users.add(data.user.id); return data.user.id;
   };
   const ENTRY = (slug: string) => `${candidate.branchOrigin}/?tenant=${slug}`;
