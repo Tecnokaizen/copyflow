@@ -142,6 +142,11 @@ class Actor {
   }
 }
 const apiBodies: string[] = [];
+// Ejecución focalizada S7–S10 (SDD-024): service_role no tiene UPDATE sobre tenant_invitations (ACL idéntica en Production), así que la
+// invitación caducada de S7 se prepara en Staging con SQL administrativo ANTES de la ejecución. El token es una constante pública y la
+// invitación nace ya caducada (inservible por construcción); se elimina junto con su tenant al terminar.
+const S7_PRESTAGED_TOKEN = createHash("sha256").update("gestcopy-sec2-s7-expired-invitation-v1").digest("hex");
+const S7_PRESTAGED_EMAIL = requireSyntheticEmail("e2e-sec2s7-expired@example.com");
 const noTokenIn = (r: { text: string }, tokens: Iterable<string>) => { for (const t of tokens) if (t && r.text.includes(t)) return false; return true; };
 
 // ---------- correo real ----------
@@ -265,6 +270,13 @@ async function main() {
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { interrupted = true; void cleanup(admin, owned).then((l) => { say(`INTERRUPTED: limpieza ${l.length ? `con restos ${l.join(",")}` : "completa"} (run ${short})`); process.exit(130); }); });
   say(`run ${short} (recuperación: SEC2_CLEANUP_RUN=${short})`);
   const anon = need("SEC2_ANON_KEY");
+  if (env.SEC2_FOCUS && env.SEC2_FOCUS !== "s7-s10") throw new Error("invalid_SEC2_FOCUS");
+  const focus = env.SEC2_FOCUS === "s7-s10";
+  if (focus) { // la invitación caducada debe existir ANTES de crear nada: si no, se aborta sin recursos
+    const probe = await new Actor("probe", candidate).req("/api/invitations/preview", { method: "POST", json: { token: S7_PRESTAGED_TOKEN } });
+    if (probe.body.status !== "expired") throw new Error(`s7_prestage_not_ready:${String(probe.body.status ?? probe.status)}`);
+    say("preparación de S7 verificada (invitación caducada presente en Staging)");
+  }
   const mailbox = (tag: string) => {
     const e = `${mlocal}+sec2-${tag}-${short}@${mdomain}`;
     if (!owned.emails.has(e)) throw new StagingGuardError("mailbox outside the run allow-list");
@@ -326,6 +338,7 @@ async function main() {
       return { link, token, from };
     };
 
+    if (!focus) { // S1–S6: evidencia ya obtenida en la ejecución completa 670f800c; la ejecución focalizada no las repite
     // S1 emisión · S2 entrega · S3 enlace real (runbook 1 y 4)
     const i1 = await invite("a");
     record("S1 emisión HTTP", [200, 201].includes(i1.r.status) && !!i1.id && noTokenIn(i1.r, tokens), `POST /api/team/invitations → ${i1.r.status}; sin token en la respuesta`);
@@ -376,14 +389,25 @@ async function main() {
 
     const accEx = await accessOf(exA, slugA);
     record("S6c acceso y rol de la cuenta existente", accEx.status === 200 && accEx.tenant === slugA && accEx.role === "staff" && accEx.active === true, `GET /api/context tras aceptar → ${accEx.status}, tenant ${String(accEx.tenant)}, rol ${String(accEx.role)}`);
+    } else say("S1–S6 omitidas (ejecución focalizada S7–S10; evidencia en la ejecución completa previa)");
 
-    // S7 caducidad (runbook 9; único ajuste privilegiado, sobre la invitación propia)
+    // S7 caducidad (runbook 9)
+    if (focus) {
+      // Invitación caducada preparada con SQL administrativo en Staging (ver S7_PRESTAGED_TOKEN). Se ejercita el mismo código del candidato:
+      // preview y signup sobre un token real cuya caducidad es un estado de datos, no de código.
+      const pe = await preview(anonymous, S7_PRESTAGED_TOKEN);
+      const pwS7 = newPassword();
+      const se = await new Actor("anon4", candidate).req("/api/invitations/signup", { method: "POST", json: { token: (tokens.add(S7_PRESTAGED_TOKEN), S7_PRESTAGED_TOKEN), password: pwS7 } });
+      const created = await sbc().auth.signInWithPassword({ email: S7_PRESTAGED_EMAIL, password: pwS7 });
+      record("S7 caducidad", pe.body.status === "expired" && se.status >= 400 && !!created.error && noTokenIn(se, tokens), `invitación caducada preparada en Staging: preview → ${String(pe.body.status)}; signup → ${se.status}; no se creó cuenta`);
+    } else {
     const i3 = await invite("exp"); const m4 = await linkFor(i3.email, i3.since, slugA);
     const { error: expErr } = await admin.from("tenant_invitations").update({ expires_at: new Date(Date.now() - 60_000).toISOString() }).eq("id", i3.id).eq("tenant_id", [...owned.tenants][0]);
     if (expErr) throw new Error(`expire_setup:${expErr.code ?? "?"}`);
     const pe = await preview(anonymous, m4.token);
     const se = await new Actor("anon4", candidate).req("/api/invitations/signup", { method: "POST", json: { token: m4.token, password: newPassword() } });
     record("S7 caducidad", pe.body.status === "expired" && se.status >= 400, `preview → ${String(pe.body.status)}; signup → ${se.status}`);
+    }
 
     // S8 revocación (runbook 11)
     const i4 = await invite("rev"); const m5 = await linkFor(i4.email, i4.since, slugA);
@@ -401,7 +425,7 @@ async function main() {
 
     // S10 ausencia de exposición (transversal: runbook «sin token en respuestas»)
     const leaked = [...tokens].filter((t) => t && apiBodies.some((b) => b.includes(t))).length;
-    record("S10 sin exposición de tokens", tokens.size >= 6 && leaked === 0, `${tokens.size} tokens emitidos; ${apiBodies.length} respuestas /api/* revisadas; ${leaked} con token`);
+    record("S10 sin exposición de tokens", tokens.size >= (focus ? 3 : 6) && leaked === 0, `${tokens.size} tokens emitidos; ${apiBodies.length} respuestas /api/* revisadas; ${leaked} con token`);
   } catch (e) {
     record("RUN interrumpida", false, e instanceof Error ? e.message : "error");
   } finally {
