@@ -27,6 +27,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomBytes } from "node:crypto";
 import { classifySupabaseHost, StagingGuardError } from "./guard";
 import { requireSyntheticEmail, runId } from "./synthetic";
+import { imapClient, imapPreflight } from "./sec2-imap";
 
 type Env = Record<string, string | undefined>;
 const env: Env = process.env;
@@ -157,10 +158,7 @@ const readHidden = (label: string) => new Promise<string>((resolve, reject) => {
 });
 async function mailLink(to: string, since: Date): Promise<{ link: URL; from: string }> {
   if (env.SEC2_IMAP_HOST) {
-    const mod = env.SEC2_TOOLS_DIR ? `${env.SEC2_TOOLS_DIR}/node_modules/imapflow` : "imapflow";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- imapflow se carga en tiempo de ejecución, fuera de package.json
-    const { ImapFlow } = (await import(mod)) as any;
-    const c = new ImapFlow({ host: need("SEC2_IMAP_HOST"), port: 993, secure: true, auth: { user: need("SEC2_IMAP_USER"), pass: remember(need("SEC2_IMAP_PASS")) }, logger: false });
+    const c = imapClient({ host: need("SEC2_IMAP_HOST"), user: need("SEC2_IMAP_USER"), pass: remember(need("SEC2_IMAP_PASS")), toolsDir: env.SEC2_TOOLS_DIR });
     await c.connect();
     try {
       const lock = await c.getMailboxLock("INBOX");
@@ -265,6 +263,10 @@ async function main() {
   const { supabaseUrl, candidate } = await guardTargets();
   await supabasePreflight(admin, supabaseUrl, need("SEC2_ANON_KEY"));
   say("preflight Supabase (REST y Auth) OK");
+  if (env.SEC2_IMAP_HOST) { // carga y autenticación IMAP ANTES de aprovisionar nada
+    await imapPreflight({ host: need("SEC2_IMAP_HOST"), user: need("SEC2_IMAP_USER"), pass: remember(need("SEC2_IMAP_PASS")), toolsDir: env.SEC2_TOOLS_DIR }).catch((e: unknown) => { throw new Error(scrub(e instanceof Error ? e.message : "imap_preflight")); });
+    say("preflight IMAP (carga, TLS, autenticación, INBOX) OK");
+  }
   const run = `${runId()}-${randomBytes(4).toString("hex")}`;
   const short = createHash("sha256").update(run).digest("hex").slice(0, 8);
   const owned = ownedFor(short, mlocal, mdomain);

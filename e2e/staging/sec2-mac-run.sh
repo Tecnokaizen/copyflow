@@ -109,6 +109,26 @@ mkdir -p "$TOOLS"
 GOT="$(node -e 'const l=require(process.argv[1]);process.stdout.write(l.packages["node_modules/imapflow"].integrity)' "$TOOLS/package-lock.json")"
 [ "$GOT" = "$IMAPFLOW_INTEGRITY" ] || { echo "ABORTA: imapflow no coincide con la versión/integridad revisadas"; exit 1; }
 
+
+# Entrada de secretos sin eco: Enter = leer del portapapeles (pbpaste); o pegar aquí (oculto). Se valida el formato
+# (sin mostrar el valor) y se vacía el portapapeles al terminar. $1=etiqueta $2=tipo (svc|gmail) $3=variable de salida
+ask_secret() {
+  local label="$1" kind="$2" out="$3" v="" try
+  for try in 1 2 3; do
+    read -rsp "$label — copia el valor y pulsa Enter (se lee del portapapeles), o pégalo aquí: " v; echo
+    if [ -z "$v" ] && command -v pbpaste >/dev/null 2>&1; then v="$(pbpaste)"; fi
+    v="$(printf %s "$v" | tr -d '[:space:]')"
+    case "$kind" in
+      svc)   [[ "$v" =~ ^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ || "$v" =~ ^sb_secret_[A-Za-z0-9_-]+$ ]] && break ;;
+      gmail) [[ "$v" =~ ^[a-z]{16}$ ]] && break ;;
+    esac
+    echo "  Formato no válido (${#v} caracteres; no se muestra el contenido). Intento $try/3."; v=""
+  done
+  command -v pbcopy >/dev/null 2>&1 && : | pbcopy
+  [ -n "$v" ] || return 1
+  printf -v "$out" %s "$v"
+}
+
 # ---------- 4 · credenciales de Supabase y Gmail ----------
 echo "4/6 Credenciales de Supabase y Gmail (reutilizadas; sin eco)"
 ENVLOCAL="$REPO/.env.local"
@@ -121,9 +141,9 @@ SB_SERVICE=""
 if command -v supabase >/dev/null 2>&1; then
   SB_SERVICE="$(supabase projects api-keys --project-ref "$STAGING_REF" -o json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const k=JSON.parse(s).find(x=>x.name==="service_role"||x.id==="service_role");process.stdout.write(k?.api_key||"")}catch{}})' || true)"
 fi
-if [ -z "$SB_SERVICE" ]; then read -rsp "Clave de servicio de Supabase Staging: " SB_SERVICE; echo; fi
+if [ -z "$SB_SERVICE" ]; then ask_secret "Clave de servicio de Supabase Staging" svc SB_SERVICE || { echo "ABORTA: clave de servicio no válida (nada creado)"; exit 1; }; fi
 IMAP_PASS=""
-if [ -z "$RECOVER_ID" ]; then read -rsp "Contraseña de aplicación de Gmail (${MAIL_BASE}; vacía = pegar cada enlace a mano): " IMAP_PASS; echo; fi
+if [ -z "$RECOVER_ID" ]; then ask_secret "Contraseña de aplicación de Gmail (${MAIL_BASE}, 16 letras)" gmail IMAP_PASS || { echo "ABORTA: contraseña de aplicación no válida (nada creado)"; exit 1; }; fi
 
 # Preflight de Supabase (solo lectura) con el MISMO entorno de red que verá el script: sin crear nada.
 cat > "$WORK/sbpre.mjs" <<'NODE'
