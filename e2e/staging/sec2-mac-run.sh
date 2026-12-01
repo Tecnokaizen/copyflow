@@ -192,7 +192,7 @@ const NET = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy",
 const net = Object.fromEntries(NET.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
 const env = { ...net, PATH: process.env.PATH, HOME: process.env.HOME,
   SEC2_SUPABASE_URL: process.env.SB_URL, SEC2_SERVICE_ROLE_KEY: process.env.SB_SERVICE, SEC2_ANON_KEY: process.env.SB_ANON,
-  SEC2_CANDIDATE_URL: `https://${pre.url}`, SEC2_BRANCH_URL: `https://${pre.alias}`, SEC2_EXPECTED_SHA: SHA, SEC2_VERCEL_PROJECT_ID: PROJECT_ID,
+  SEC2_CANDIDATE_URL: `https://${pre.url}`, SEC2_BRANCH_URL: `https://${pre.alias}`, SEC2_EXPECTED_SHA: SHA, SEC2_EXPECTED_FROM: "sec2-testing@gestcopy.com", SEC2_VERCEL_PROJECT_ID: PROJECT_ID,
   SEC2_VERCEL_CLI_SCOPE: VSCOPE, SEC2_VERCEL_CLI_VERSION: VC.replace(/^vercel@/, ""), VERCEL_AUTOMATION_BYPASS_SECRET: pre.bypass,
   SEC2_MAIL_BASE: process.env.MAIL_BASE, SEC2_RUN_AUTHORIZED_BY: "Rubén Calvo (SDD-020)",
   ...(process.env.IMAP_PASS ? { SEC2_IMAP_HOST: "imap.gmail.com", SEC2_IMAP_USER: process.env.MAIL_BASE, SEC2_IMAP_PASS: process.env.IMAP_PASS, SEC2_TOOLS_DIR: process.env.TOOLS } : {}) };

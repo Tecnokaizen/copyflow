@@ -28,6 +28,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { classifySupabaseHost, StagingGuardError } from "./guard";
 import { requireSyntheticEmail, runId } from "./synthetic";
 import { imapClient, imapPreflight } from "./sec2-imap";
+import { findInvitationMail } from "./sec2-mail";
 
 type Env = Record<string, string | undefined>;
 const env: Env = process.env;
@@ -163,20 +164,10 @@ async function mailLink(to: string, since: Date): Promise<{ link: URL; from: str
     try {
       const lock = await c.getMailboxLock("INBOX");
       try {
-        for (let i = 0; i < 24; i++) { // hasta 2 min
-          const uids: number[] = await c.search({ to, since });
-          for (const uid of uids.reverse()) {
-            const m = await c.fetchOne(uid, { source: true, envelope: true }, { uid: true });
-            if (m.envelope.date < since) continue;
-            const raw = m.source.toString("utf8").replace(/=\r?\n/g, "").replace(/=3D/g, "=");
-            const hit = raw.match(/https:\/\/[^\s"'<>]+\/invitations\/accept\?[^\s"'<>]+/);
-            if (hit) return { link: new URL(hit[0].replace(/&amp;/g, "&")), from: m.envelope.from?.[0]?.address ?? "" };
-          }
-          await new Promise((r) => setTimeout(r, 5000));
-        }
+        const found = await findInvitationMail(c, { to, since, expectedFrom: env.SEC2_EXPECTED_FROM, progress: say });
+        return { link: new URL(found.link), from: found.from };
       } finally { lock.release(); }
-    } finally { await c.logout(); }
-    throw new Error("mail_not_delivered_within_2min");
+    } finally { await c.logout().catch(() => undefined); }
   }
   const raw = await readHidden(`Enlace del correo recibido en ${to.replace(/^[^+@]*/, "…")}`);
   remember(raw); return { link: new URL(raw), from: "(manual)" };
