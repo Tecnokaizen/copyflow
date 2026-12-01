@@ -1,0 +1,50 @@
+name: Specs (OpenSpec)
+
+# SDD nivel L0 (informativo): valida las specs y los changes de OpenSpec y comprueba
+# que las skills generadas no derivan. Solo local: sin secretos, sin acceso remoto.
+# OpenSpec es una devDependency; no se ejecuta ni en el build ni en runtime, así que
+# su Node mínimo (22.20) se exige solo aquí y no en `engines`.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: specs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  specs:
+    name: Specs (OpenSpec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENSPEC_NO_UPDATE_CHECK: "1"
+      OPENSPEC_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Node >= 22.20 (requisito de OpenSpec 2.2.0)
+        run: node -e "const [a,b]=process.versions.node.split('.').map(Number);if(a<22||(a===22&&b<20)){console.error('Node '+process.version+' < 22.20.0');process.exit(1)}"
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+
+      - name: OpenSpec version
+        run: npx --no-install openspec --version
+
+      - name: Validate specs and changes (strict)
+        run: npm run spec:validate
+
+      - name: Generated skills drift
+        run: npm run spec:drift
