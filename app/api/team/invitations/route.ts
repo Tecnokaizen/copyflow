@@ -4,18 +4,18 @@ import {
   hasMembershipRole,
 } from "@/lib/auth/membership-roles";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { issueInvitationDelivery } from "@/lib/invitations/delivery";
 import { getCurrentContext } from "@/lib/tenant/current-context";
 import { invitationAcceptUrl } from "@/lib/tenant/app-origin";
+import { assertInvitationOrigin } from "@/lib/tenant/invitation-url";
 import { sendTenantInvitationEmail } from "@/lib/email/send-tenant-invitation";
 import { parseInvitationCreatePayload } from "@/lib/access/payload";
 import {
   publicMessageForAccessRpcError,
   statusForAccessRpcError,
 } from "@/lib/access/rpc-error";
-import {
-  mapCreateInvitationResult,
-  toPublicCreatedInvitation,
-} from "@/lib/access/types";
+import { toPublicCreatedInvitation } from "@/lib/access/types";
 
 export async function POST(request: NextRequest) {
   const context = await getCurrentContext();
@@ -46,6 +46,17 @@ export async function POST(request: NextRequest) {
 
   if (!parsed.ok) {
     return NextResponse.json({ error: "Invalid value" }, { status: 400 });
+  }
+
+  // SEC-2: the link origin is checked before any token is created or rotated, so an
+  // invitation that cannot be delivered to a trusted host is never issued.
+  try {
+    assertInvitationOrigin(context.tenant.slug);
+  } catch {
+    console.error("[POST /api/team/invitations] invitation origin not allowed for this environment", {
+      tenantId: context.tenant.id,
+    });
+    return NextResponse.json({ error: "Could not create invitation" }, { status: 503 });
   }
 
   const supabase = await createClient();
@@ -80,12 +91,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const mapped = mapCreateInvitationResult(data);
+  // SEC-2: the token for the email comes from a service_role-only RPC that
+  // revalidates invitation, tenant, actor and role. It never reaches the client.
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    console.error("[POST /api/team/invitations] missing supabase secret key");
+    return NextResponse.json({ error: "Could not create invitation" }, { status: 500 });
+  }
 
-  if (!mapped) {
-    console.error("[POST /api/team/invitations] invalid RPC payload", {
+  const delivery = await issueInvitationDelivery({
+    rpcData: data,
+    tenantId: context.tenant.id,
+    actorUserId: context.user.id,
+    issue: (fn, args) => admin.rpc(fn, args),
+  });
+
+  if (!delivery.ok) {
+    console.error("[POST /api/team/invitations] invitation delivery not issued", {
       tenantId: context.tenant.id,
       userId: context.user.id,
+      reason: delivery.reason,
+      code: delivery.code,
     });
 
     return NextResponse.json(
@@ -93,6 +121,8 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+
+  const mapped = delivery.invitation;
 
   const invitationUrl = invitationAcceptUrl(mapped.tenant.slug, mapped.token);
   const publicBody = toPublicCreatedInvitation(mapped);
@@ -109,7 +139,6 @@ export async function POST(request: NextRequest) {
     console.error("[POST /api/team/invitations] email delivery failed", {
       invitationId: mapped.invitation.id,
       tenantId: mapped.tenant.id,
-      email: mapped.invitation.email,
       code: sendResult.code,
       message: sendResult.message,
     });
@@ -127,7 +156,6 @@ export async function POST(request: NextRequest) {
   console.info("[POST /api/team/invitations] invitation emailed", {
     invitationId: mapped.invitation.id,
     tenantId: mapped.tenant.id,
-    email: mapped.invitation.email,
     providerMessageId: sendResult.providerMessageId,
   });
 

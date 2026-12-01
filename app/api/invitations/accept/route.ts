@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { tenantOrigin } from "@/lib/tenant/domains";
+import { invitationEntryUrl } from "@/lib/tenant/invitation-url";
 import { parseInvitationAcceptPayload } from "@/lib/access/payload";
 import { mapAcceptInvitationResult } from "@/lib/access/types";
+import { mapInvitationPreview } from "@/lib/invitations/preview";
 import { invitationAcceptRpcFailure } from "@/lib/invitations/accept-error";
 
 export async function POST(request: NextRequest) {
@@ -30,6 +31,27 @@ export async function POST(request: NextRequest) {
 
   if (!parsed.ok) {
     return NextResponse.json({ error: "Invalid value" }, { status: 400 });
+  }
+
+  // SEC-2: validar el origen de destino ANTES de consumir el token. El slug se
+  // obtiene con la vista previa (no consume ni modifica nada). Si el entorno no
+  // tiene un origen fiable se corta aquí, con el token todavía pendiente.
+  const { data: previewData } = await supabase.rpc("preview_tenant_invitation", {
+    p_token: parsed.token,
+  });
+  const previewSlug = mapInvitationPreview(previewData)?.tenant?.slug ?? null;
+  if (previewSlug) {
+    try {
+      invitationEntryUrl(previewSlug);
+    } catch {
+      console.error(
+        "[POST /api/invitations/accept] entry origin not allowed for this environment (preflight)"
+      );
+      return NextResponse.json(
+        { error: "No se pudo completar la invitación." },
+        { status: 503 }
+      );
+    }
   }
 
   const { data, error } = await supabase.rpc("accept_tenant_invitation", {
@@ -72,10 +94,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let entryUrl: string;
+  try {
+    entryUrl = invitationEntryUrl(mapped.tenant.slug);
+  } catch {
+    // Accepted, but this environment has no trusted origin: never fall back to Production.
+    console.error("[POST /api/invitations/accept] entry origin not allowed for this environment");
+    return NextResponse.json({ error: "No se pudo completar la invitación." }, { status: 503 });
+  }
+
   return NextResponse.json({
     tenant: mapped.tenant,
     membership: mapped.membership,
     team_member_id: mapped.team_member_id ?? null,
-    tenant_origin: tenantOrigin(mapped.tenant.slug),
+    tenant_origin: entryUrl,
   });
 }

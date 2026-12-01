@@ -160,7 +160,12 @@ jobs:
             phase15_order_concurrency \
             phase16_order_concurrency_cleanup \
             phase8_invitation_personal \
-            phase69_invitation_containment
+            phase69_invitation_containment \
+            phase70_invitation_token_server_only \
+            phase9_invitation_direct_signup \
+            phase10_invitation_account_state \
+            phase11_invitation_team_member_bootstrap \
+            phase2cb_resend_rate_limit
           do
             echo "::group::${suite}"
             psql "${LOCAL_DB_URL}" -v ON_ERROR_STOP=1 -f "supabase/tests/${suite}.sql"
@@ -177,6 +182,9 @@ jobs:
           echo "::endgroup::"
           echo "::group::phase50_clients_import_concurrency"
           bash supabase/tests/phase50_clients_import_concurrency.sh "${LOCAL_DB_URL}"
+          echo "::endgroup::"
+          echo "::group::phase71_invitation_issue_concurrency"
+          bash supabase/tests/phase71_invitation_issue_concurrency.sh "${LOCAL_DB_URL}"
           echo "::endgroup::"
 
       - name: Stop local Supabase

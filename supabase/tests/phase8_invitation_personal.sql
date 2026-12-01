@@ -66,7 +66,8 @@ begin
     v_tenant, 'jesus@phase8.test', 'staff', 'Jesús', true
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  -- SEC-2: el token solo lo emite el servidor (service_role) para el email.
+  v_token := public.issue_tenant_invitation_delivery((v_result ->> 'invitation_id')::uuid, v_tenant, v_owner) ->> 'token';
   if (v_result ->> 'name') is distinct from 'Jesús'
      or (v_result ->> 'add_to_personal') is distinct from 'true'
      or (v_result ->> 'role') is distinct from 'staff' then
@@ -115,7 +116,8 @@ begin
     v_tenant, 'consultor@phase8.test', 'viewer', 'Consultor', false
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  -- SEC-2: el token solo lo emite el servidor (service_role) para el email.
+  v_token := public.issue_tenant_invitation_delivery((v_result ->> 'invitation_id')::uuid, v_tenant, v_owner) ->> 'token';
 
   perform set_config('request.jwt.claim.sub', v_invitee_off::text, true);
   execute 'set local role authenticated';

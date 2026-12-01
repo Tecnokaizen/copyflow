@@ -1,6 +1,7 @@
 import "server-only";
 
-import { TENANT_BASE_DOMAIN, tenantOrigin } from "@/lib/tenant/domains";
+import { TENANT_BASE_DOMAIN } from "@/lib/tenant/domains";
+import { buildInvitationAcceptUrl } from "@/lib/tenant/invitation-url";
 
 const DEFAULT_APP_ORIGIN = `https://${TENANT_BASE_DOMAIN}`;
 
@@ -27,7 +28,7 @@ export function appOrigin() {
   }
 }
 
-/** Accept URL on the invited tenant host (e.g. https://demo.app.gestcopy.com/...). */
+/** Accept URL: tenant host in Production; the trusted branch host in Preview. */
 export function invitationAcceptUrl(tenantSlug: string, token: string) {
-  return `${tenantOrigin(tenantSlug)}/invitations/accept?token=${encodeURIComponent(token)}`;
+  return buildInvitationAcceptUrl(tenantSlug, token);
 }

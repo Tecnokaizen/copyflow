@@ -1,5 +1,8 @@
--- Account state for invitation preview: membership, not auth.users existence.
--- Run after 20260915130000_invitation_account_state.sql.
+-- Account state for invitation preview.
+-- SEC-2 (20261129220000): cualquier cuenta existente (miembro, huérfana confirmada
+-- o sin confirmar) requiere login; resolve siempre NULL; el token solo por emisión
+-- en servidor. Exit 0 = pass; todo se revierte.
+begin;
 
 do $phase10$
 declare
@@ -60,7 +63,12 @@ begin
     v_tenant_a, 'nuevo@phase10.test', 'staff', 'Nuevo', true
   );
   execute 'reset role';
-  v_token_new := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token_new := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   v_result := public.preview_tenant_invitation(v_token_new);
   if (v_result ->> 'status') is distinct from 'pending'
@@ -82,17 +90,23 @@ begin
     v_tenant_a, 'reservas@phase10.test', 'staff', 'Reservas', true
   );
   execute 'reset role';
-  v_token_orphan_c := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token_orphan_c := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   v_result := public.preview_tenant_invitation(v_token_orphan_c);
-  if (v_result ->> 'requires_login') is distinct from 'false'
+  -- SEC-2: una cuenta existente sin organización ya no se "activa" por alta: debe iniciar sesión.
+  if (v_result ->> 'requires_login') is distinct from 'true'
      or (v_result ->> 'email') is distinct from 'reservas@phase10.test'
      or v_result ? 'auth_user_id' then
-    raise exception 'FAIL confirmed orphan must activate: %', v_result;
+    raise exception 'FAIL confirmed orphan must require login: %', v_result;
   end if;
 
-  if public.resolve_invitation_auth_user(v_token_orphan_c) is distinct from v_orphan_confirmed then
-    raise exception 'FAIL resolve confirmed orphan';
+  if public.resolve_invitation_auth_user(v_token_orphan_c) is not null then
+    raise exception 'FAIL resolve confirmed orphan must be null (C-1)';
   end if;
 
   perform set_config('request.jwt.claim.sub', v_owner::text, true);
@@ -101,16 +115,21 @@ begin
     v_tenant_a, 'huerfano@phase10.test', 'viewer', 'Huerfano', false
   );
   execute 'reset role';
-  v_token_orphan_u := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token_orphan_u := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   v_result := public.preview_tenant_invitation(v_token_orphan_u);
-  if (v_result ->> 'requires_login') is distinct from 'false'
+  if (v_result ->> 'requires_login') is distinct from 'true'
      or v_result ? 'auth_user_id' then
-    raise exception 'FAIL unconfirmed orphan must activate: %', v_result;
+    raise exception 'FAIL unconfirmed orphan must require login: %', v_result;
   end if;
 
-  if public.resolve_invitation_auth_user(v_token_orphan_u) is distinct from v_orphan_unconfirmed then
-    raise exception 'FAIL resolve unconfirmed orphan';
+  if public.resolve_invitation_auth_user(v_token_orphan_u) is not null then
+    raise exception 'FAIL resolve unconfirmed orphan must be null (C-1)';
   end if;
 
   perform set_config('request.jwt.claim.sub', v_owner::text, true);
@@ -119,7 +138,12 @@ begin
     v_tenant_a, 'miembro@phase10.test', 'manager', 'Miembro', false
   );
   execute 'reset role';
-  v_token_member := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token_member := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   v_result := public.preview_tenant_invitation(v_token_member);
   if (v_result ->> 'requires_login') is distinct from 'true'
@@ -132,9 +156,11 @@ begin
   execute 'set local role anon';
   v_result := public.preview_tenant_invitation(v_token_orphan_c);
   execute 'reset role';
-  if (v_result ->> 'requires_login') is distinct from 'false'
-     or v_result ? 'auth_user_id' then
-    raise exception 'FAIL anon preview must not leak auth_user_id: %', v_result;
+  if (v_result ->> 'requires_login') is distinct from 'true'
+     or v_result ? 'auth_user_id'
+     or v_result ? 'account_exists'
+     or v_result ? 'email_confirmed' then
+    raise exception 'FAIL anon preview must not leak account details: %', v_result;
   end if;
 
   execute 'set local role anon';
@@ -151,6 +177,8 @@ begin
     raise exception 'FAIL anon must not resolve auth user: %', v_sqlstate;
   end if;
 
-  raise exception 'PASS Phase 10 invitation account state';
+  raise notice 'PASS Phase 10 invitation account state';
 end;
 $phase10$;
+
+rollback;

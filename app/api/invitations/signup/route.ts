@@ -6,8 +6,8 @@ import { mapAcceptInvitationResult } from "@/lib/access/types";
 import { invitationAcceptRpcFailure } from "@/lib/invitations/accept-error";
 import { completeInvitationSignup } from "@/lib/invitations/complete-signup";
 import { ACCOUNT_EXISTS } from "@/lib/invitations/copy";
+import { invitationEntryUrl } from "@/lib/tenant/invitation-url";
 import { mapInvitationPreview } from "@/lib/invitations/preview";
-import { parseResolvedInvitationAuthUserId } from "@/lib/invitations/resolve-auth-user";
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -55,6 +55,7 @@ export async function POST(request: NextRequest) {
         emailFromClient,
       },
       {
+        entryUrl: (slug) => invitationEntryUrl(slug),
         preview: async (token) => {
           const { data, error } = await supabase.rpc(
             "preview_tenant_invitation",
@@ -64,26 +65,6 @@ export async function POST(request: NextRequest) {
             return null;
           }
           return mapInvitationPreview(data);
-        },
-        resolveExistingAuthUser: async (token) => {
-          const { data, error } = await admin.rpc(
-            "resolve_invitation_auth_user",
-            { p_token: token }
-          );
-          if (error) {
-            throw error;
-          }
-          return parseResolvedInvitationAuthUserId(data);
-        },
-        userHasMembership: async (userId) => {
-          const { count, error } = await admin
-            .from("memberships")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", userId);
-          if (error) {
-            throw error;
-          }
-          return (count ?? 0) > 0;
         },
         createConfirmedUser: async (input) => {
           const { data, error } = await admin.auth.admin.createUser({
@@ -98,26 +79,6 @@ export async function POST(request: NextRequest) {
             throw error ?? new Error("Could not create user");
           }
           return { id: data.user.id };
-        },
-        recoverOrphanUser: async (input) => {
-          const { data, error } = await admin.rpc(
-            "resolve_invitation_auth_user",
-            { p_token: input.token }
-          );
-          const userId = parseResolvedInvitationAuthUserId(data);
-          if (error || !userId) {
-            throw error ?? new Error("Could not resolve invitation user");
-          }
-          const { error: updateError } = await admin.auth.admin.updateUserById(
-            userId,
-            {
-              password: input.password,
-              email_confirm: input.emailConfirm,
-            }
-          );
-          if (updateError) {
-            throw updateError;
-          }
         },
         signIn: async (input) => {
           const { error } = await supabase.auth.signInWithPassword({

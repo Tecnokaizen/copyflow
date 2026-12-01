@@ -58,6 +58,8 @@ begin
   ] loop
     v_inv := public.create_tenant_invitation(v_tenant, v_token, 'staff');
     execute 'reset role';
+    -- SEC-2: el token solo lo emite issue_tenant_invitation_delivery (servidor).
+    v_inv := public.issue_tenant_invitation_delivery((v_inv ->> 'invitation_id')::uuid, v_tenant, v_admin);
     if public.resolve_invitation_auth_user(v_inv ->> 'token') is not null then
       raise exception 'FAIL C-1: resolve_invitation_auth_user devolvió un id para %', v_token;
     end if;
@@ -92,6 +94,7 @@ begin
   execute 'set local role authenticated';
   v_inv := public.create_tenant_invitation(v_tenant, 'acepta@phase69.test', 'staff');
   execute 'reset role';
+  v_inv := public.issue_tenant_invitation_delivery((v_inv ->> 'invitation_id')::uuid, v_tenant, v_admin);
   update auth.users set email = 'acepta@phase69.test' where id = v_orphan_conf;
   perform set_config('request.jwt.claim.sub', v_orphan_conf::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_orphan_conf, 'email', 'acepta@phase69.test', 'role', 'authenticated')::text, true);

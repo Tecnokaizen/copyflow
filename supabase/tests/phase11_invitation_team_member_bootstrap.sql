@@ -1,5 +1,6 @@
 -- Invitation Personal self-bootstrap vs RLS and trigger UPDATE rules.
--- Run after 20260915143000_invitation_team_member_bootstrap.sql.
+-- SEC-2 (20261129220000): token por emisión en servidor. Exit 0 = pass; todo se revierte.
+begin;
 
 do $phase11$
 declare
@@ -81,7 +82,12 @@ begin
     v_tenant_a, 'staff-a@phase11.test', 'staff', 'Staff A', true
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   perform set_config('request.jwt.claim.sub', v_staff::text, true);
   execute 'set local role authenticated';
@@ -117,7 +123,7 @@ begin
     raise exception 'FAIL 4 invitation status: %', v_status;
   end if;
 
-  select count(*), min(al.user_id)
+  select count(*), (array_agg(al.user_id))[1]
   into v_count, v_actor
   from public.activity_log al
   where al.tenant_id = v_tenant_a
@@ -155,8 +161,28 @@ begin
   exception when others then
     v_sqlstate := sqlstate;
   end;
+  -- 7a. Usuario sin membership en el tenant: lo rechaza la FK
+  -- team_members_user_membership_fk (posterior a esta suite) antes del trigger.
+  if v_sqlstate is distinct from '23503' then
+    raise exception 'FAIL 7a staff bootstrap non-member: %', v_sqlstate;
+  end if;
+
+  -- 7b. Usuario con membership: la FK se cumple y debe rechazarlo el trigger.
+  insert into public.memberships (tenant_id, user_id, role, active)
+  values (v_tenant_a, v_other, 'viewer', true);
+  perform set_config('request.jwt.claim.sub', v_staff::text, true);
+  v_sqlstate := null;
+  begin
+    insert into public.team_members (
+      tenant_id, user_id, name, email, active, can_receive_orders
+    ) values (
+      v_tenant_a, v_other, 'Otro bootstrap', 'other-a@phase11.test', true, true
+    );
+  exception when others then
+    v_sqlstate := sqlstate;
+  end;
   if v_sqlstate is distinct from '42501' then
-    raise exception 'FAIL 7 staff bootstrap other user: %', v_sqlstate;
+    raise exception 'FAIL 7b staff bootstrap other member: %', v_sqlstate;
   end if;
 
   perform set_config('request.jwt.claim.sub', v_owner::text, true);
@@ -248,7 +274,12 @@ begin
     v_tenant_a, 'viewer-a@phase11.test', 'viewer', 'Viewer A', true
   );
   execute 'reset role';
-  v_token := v_result ->> 'token';
+  if v_result ? 'token' then
+    raise exception 'FAIL create returned token';
+  end if;
+  v_token := public.issue_tenant_invitation_delivery(
+    (v_result ->> 'invitation_id')::uuid, v_tenant_a, v_owner
+  ) ->> 'token';
 
   perform set_config('request.jwt.claim.sub', v_viewer::text, true);
   execute 'set local role authenticated';
@@ -284,6 +315,8 @@ begin
     raise exception 'FAIL RLS insert policy relaxed: %', v_status;
   end if;
 
-  raise exception 'PASS Phase 11 invitation team_member bootstrap';
+  raise notice 'PASS Phase 11 invitation team_member bootstrap';
 end;
 $phase11$;
+
+rollback;

@@ -42,7 +42,6 @@ import { planInvitationSignup } from "./signup-plan";
 const TOKEN = "a".repeat(64);
 const INVITED_EMAIL = "reservas@dj-kaizen.com";
 const OTHER_EMAIL = "cuentas@tecnokaizen.com";
-const ORPHAN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TENANT_A = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "DJ Kaizen",
@@ -71,20 +70,12 @@ function pendingPreview(
 
 function signupDeps(overrides: {
   preview?: () => Promise<ReturnType<typeof pendingPreview>>;
-  resolveExistingAuthUser?: (token: string) => Promise<string | null>;
-  userHasMembership?: (userId: string) => Promise<boolean>;
   createConfirmedUser?: (input: {
     email: string;
     password: string;
     emailConfirm: boolean;
     name: string | null;
   }) => Promise<{ id: string }>;
-  recoverOrphanUser?: (input: {
-    token: string;
-    email: string;
-    password: string;
-    emailConfirm: boolean;
-  }) => Promise<void>;
   signIn?: (input: { email: string; password: string }) => Promise<void>;
   accept?: (token: string) => Promise<{
     tenant: typeof TENANT_A;
@@ -95,10 +86,7 @@ function signupDeps(overrides: {
 } = {}) {
   return {
     preview: async () => pendingPreview(),
-    resolveExistingAuthUser: async () => null,
-    userHasMembership: async () => false,
     createConfirmedUser: async () => ({ id: "user-1" }),
-    recoverOrphanUser: async () => undefined,
     signIn: async () => undefined,
     accept: async () => ({
       tenant: TENANT_A,
@@ -188,73 +176,61 @@ describe("invitation account state", () => {
     assert.notEqual(view.kind, "login");
   });
 
-  it("4-5. cuenta huérfana redefine contraseña y no manda email", async () => {
+  it("4-5. SEC-2: cuenta existente sin organización (confirmada o no) → ACCOUNT_EXISTS, nunca reescribe credenciales", async () => {
     const preview = pendingPreview({ requires_login: false });
     assert.ok(preview);
-    const calls: string[] = [];
-    const recovered: Array<{
-      token: string;
-      email: string;
-      password: string;
-      emailConfirm: boolean;
-    }> = [];
+    for (const authError of [
+      Object.assign(new Error("A user with this email address has already been registered"), { code: "email_exists" }),
+      { message: "User already registered" },
+    ]) {
+      const calls: string[] = [];
+      const result = await completeInvitationSignup(
+        { token: TOKEN, password: "clave-del-atacante" },
+        signupDeps({
+          preview: async () => preview,
+          createConfirmedUser: async () => {
+            calls.push("create");
+            throw authError;
+          },
+          signIn: async () => {
+            calls.push("signin");
+          },
+          accept: async () => {
+            calls.push("accept");
+            throw new Error("must not accept for an existing account");
+          },
+          sendAuthEmail: async () => {
+            calls.push("email");
+          },
+        })
+      );
 
-    const result = await completeInvitationSignup(
-      { token: TOKEN, password: "nueva-clave-99" },
-      signupDeps({
-        preview: async () => preview,
-        resolveExistingAuthUser: async (token) => {
-          assert.equal(token, TOKEN);
-          calls.push("resolve");
-          return ORPHAN_ID;
-        },
-        userHasMembership: async (userId) => {
-          assert.equal(userId, ORPHAN_ID);
-          calls.push("memberships");
-          return false;
-        },
-        createConfirmedUser: async () => {
-          throw new Error("must not create a duplicate user");
-        },
-        recoverOrphanUser: async (input) => {
-          recovered.push(input);
-          calls.push("recover");
-        },
-        signIn: async (input) => {
-          calls.push("signin");
-          assert.equal(input.email, INVITED_EMAIL);
-          assert.equal(input.password, "nueva-clave-99");
-        },
-        accept: async () => {
-          calls.push("accept");
-          return {
-            tenant: TENANT_A,
-            membership: { role: "staff", active: true },
-            team_member_id: "member-1",
-          };
-        },
-        sendAuthEmail: async () => {
-          calls.push("email");
-        },
-      })
+      assert.equal(result.ok, false);
+      if (result.ok) return;
+      assert.equal(result.code, ACCOUNT_EXISTS);
+      assert.equal(result.status, 409);
+      assert.deepEqual(calls, ["create"]);
+    }
+  });
+
+  it("4-5b. SEC-2: las dependencias de signup no permiten escribir credenciales de cuentas existentes", () => {
+    const deps = signupDeps();
+    assert.equal("recoverOrphanUser" in deps, false);
+    assert.equal("resolveExistingAuthUser" in deps, false);
+  });
+
+  it("4-5c. SEC-2: un error de Auth distinto no se convierte en ACCOUNT_EXISTS", async () => {
+    await assert.rejects(
+      completeInvitationSignup(
+        { token: TOKEN, password: "secreto12" },
+        signupDeps({
+          createConfirmedUser: async () => {
+            throw new Error("network down");
+          },
+        })
+      ),
+      /network down/
     );
-
-    assert.equal(result.ok, true);
-    assert.deepEqual(recovered, [
-      {
-        token: TOKEN,
-        email: INVITED_EMAIL,
-        password: "nueva-clave-99",
-        emailConfirm: true,
-      },
-    ]);
-    assert.deepEqual(calls, [
-      "resolve",
-      "memberships",
-      "recover",
-      "signin",
-      "accept",
-    ]);
   });
 
   it("6-7. auth user confirmado CON membership → login y no sobrescribe contraseña", async () => {
@@ -275,17 +251,8 @@ describe("invitation account state", () => {
       { token: TOKEN, password: "intento-sobrescribir" },
       signupDeps({
         preview: async () => preview,
-        resolveExistingAuthUser: async () => {
-          throw new Error("login must not resolve the auth user");
-        },
-        userHasMembership: async () => {
-          throw new Error("login must not inspect memberships to overwrite");
-        },
         createConfirmedUser: async () => {
           throw new Error("must not create a duplicate user");
-        },
-        recoverOrphanUser: async () => {
-          throw new Error("must not overwrite a Gestcopy member password");
         },
         signIn: async () => {
           throw new Error("login stays on the invitation page");
@@ -321,17 +288,10 @@ describe("invitation account state", () => {
       },
       signupDeps({
         preview: async () => preview,
-        resolveExistingAuthUser: async () => {
-          calls.push("resolve");
-          return null;
-        },
         createConfirmedUser: async (input) => {
           created.push(input);
           calls.push("create");
           return { id: "user-1" };
-        },
-        recoverOrphanUser: async () => {
-          throw new Error("must not recover a missing user");
         },
         signIn: async (input) => {
           calls.push("signin");
@@ -362,11 +322,44 @@ describe("invitation account state", () => {
         name: "Reservas",
       },
     ]);
-    assert.deepEqual(calls, ["resolve", "create", "signin", "accept"]);
+    assert.deepEqual(calls, ["create", "signin", "accept"]);
     assert.equal(result.membership.role, "staff");
     assert.equal(result.team_member_id, "member-1");
     assert.equal(result.tenant_origin, tenantOrigin("dj-kaizen"));
     assert.equal(result.tenant_origin.includes("onboarding"), false);
+  });
+
+  it("SEC-2: origen no permitido corta ANTES de crear usuario, abrir sesión o consumir el token", async () => {
+    const calls: string[] = [];
+    const result = await completeInvitationSignup(
+      { token: TOKEN, password: "secreto12" },
+      {
+        ...signupDeps({
+          createConfirmedUser: async () => {
+            calls.push("create");
+            return { id: "user-1" };
+          },
+          signIn: async () => {
+            calls.push("signin");
+          },
+          accept: async () => {
+            calls.push("accept");
+            return {
+              tenant: TENANT_A,
+              membership: { role: "staff", active: true },
+              team_member_id: null,
+            };
+          },
+        }),
+        entryUrl: () => {
+          throw new Error("invitation_origin_not_configured");
+        },
+      }
+    );
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 503);
+    assert.deepEqual(calls, []);
   });
 
   it("10. add_to_personal false no inventa ficha de Personal", async () => {
@@ -389,20 +382,18 @@ describe("invitation account state", () => {
     assert.equal(result.team_member_id, null);
   });
 
-  it("membership check blocks password overwrite even if preview is stale", async () => {
+  it("SEC-2: con preview desactualizado (requires_login=false) tampoco se sobrescribe ninguna contraseña", async () => {
     const preview = pendingPreview({ requires_login: false });
     assert.ok(preview);
     const result = await completeInvitationSignup(
       { token: TOKEN, password: "intento-sobrescribir" },
       signupDeps({
         preview: async () => preview,
-        resolveExistingAuthUser: async () => ORPHAN_ID,
-        userHasMembership: async () => true,
         createConfirmedUser: async () => {
-          throw new Error("must not create");
+          throw new Error("A user with this email address has already been registered");
         },
-        recoverOrphanUser: async () => {
-          throw new Error("must not overwrite member password");
+        signIn: async () => {
+          throw new Error("must not sign in with an attacker password");
         },
       })
     );
