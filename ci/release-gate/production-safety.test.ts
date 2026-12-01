@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -19,6 +19,13 @@ function trackedFiles(): string[] {
   return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter(Boolean);
+}
+
+// Tracked symlinks (e.g. `.claude/skills/*` -> `../../.agents/skills/*`) are not
+// regular files: their targets are tracked and scanned on their own path, and
+// the test below asserts that no link can resolve outside the repository.
+function isTrackedSymlink(file: string): boolean {
+  return lstatSync(path.join(root, file)).isSymbolicLink();
 }
 
 const SAFE_WORKFLOW = `name: Gate
@@ -128,9 +135,20 @@ describe("production safety: repository rules", () => {
     assert.deepEqual(findings, []);
   });
 
+  it("every tracked symlink resolves to a path inside the repository", () => {
+    const realRoot = realpathSync(root);
+    const escaping = trackedFiles()
+      .filter(isTrackedSymlink)
+      .filter((f) => {
+        const target = realpathSync(path.join(root, f));
+        return target !== realRoot && !target.startsWith(realRoot + path.sep);
+      });
+    assert.deepEqual(escaping, []);
+  });
+
   it("no tracked file exposes production refs, env files or credentials", () => {
     const findings = trackedFiles()
-      .filter((f) => !BINARY.test(f) && f !== "package-lock.json")
+      .filter((f) => !BINARY.test(f) && f !== "package-lock.json" && !isTrackedSymlink(f))
       .flatMap((f) => {
         const content = readFileSync(path.join(root, f), "utf8");
         return checkTrackedFile(f, content).filter(
