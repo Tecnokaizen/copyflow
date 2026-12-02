@@ -9,10 +9,10 @@
 - [ ] 2.1 Crear `supabase/migrations/20261204100000_billing_dunning_grace_v1.sql`: columna `subscriptions.past_due_since` y su trigger, `billing_private.dunning_settings` (7 días, 48 h), `billing_private.dunning_notifications`, `billing_access_state_v1` y `resolve_tenant_billing_access_v1`
 - [ ] 2.2 Crear el script de rollback correspondiente en `supabase/rollbacks/`
 
-## 3. Aplicación (tras la bandera `BILLING_DUNNING_ENFORCEMENT`, desactivada)
+## 3. Aplicación (tras la bandera `enforcement_enabled`, desactivada; borrador #216)
 
 - [ ] 3.1 `lib/billing/dunning/`: lectura del estado de acceso, bandera y puerta de mutaciones (402 `billing_restricted`) con la lista de rutas permitidas
-- [ ] 3.2 Puerta de Kiosk en `POST /api/kiosk/orders` (BIL-19)
+- [ ] 3.2 Puerta de Kiosk en el envoltorio `public.submit_kiosk_order` (BIL-19)
 - [ ] 3.3 Avisos: reserva idempotente, envío con Resend y disparo desde el webhook (`payment_failed`, `service_restored`)
 - [ ] 3.4 Disparo de `restriction_imminent` desde un trabajo diario protegido por `CRON_SECRET` (la entrada de `vercel.json` es infraestructura: autorización expresa)
 - [ ] 3.5 Función de reconciliación de solo lectura y su informe (`lib/billing/reconciliation.ts`, en curso en #211)
