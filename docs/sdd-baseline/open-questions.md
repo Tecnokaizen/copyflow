@@ -38,6 +38,16 @@ Preguntas de `platform-security` y `ops-release`. Tabla propia para no solapar c
 | OQ-32 | `platform-security` | `api-route-guards.test.ts` comprueba que cada ruta *llama* a una guarda, no que use su resultado ni que cubra todos los métodos. Decidir si basta o hace falta prueba de comportamiento | N1 | Baseline `platform-security` (SDD-034) |
 | OQ-33 | `ops-release` | `MANUAL_SUITES.md` mantiene suites fuera de CI: `phase2a_users_permissions`, `quick_order_layout_v1`, `phase7_team_roles_operative` (falla en CI con `not authenticated`) y `phase58_order_direct_write_guard_api`. Sus capacidades no tienen verificación registrada | N1 | Baseline `ops-release` (SDD-034); `MANUAL_SUITES.md` |
 
+## Baselines P1 (SDD-035)
+
+Preguntas de las diez baselines restantes. Tabla propia para no solapar con las secciones de los carriles ni con P0.
+
+| ID | Capacidad | Pregunta | Nivel | Origen |
+|---|---|---|---|---|
+| OQ-34 | `auth-session`, `access-control` | Las rutas de API responden 401 sin sesión solo en 24 rutas que usan `requireCurrentAccess`; otras 55 usan `getCurrentContext` y no distinguen sesión ausente de acceso denegado. Decidir si se unifica la política 401/403 | N1 | Baseline `auth-session` (SDD-035) |
+| OQ-35 | `kiosk` | El inventario describe Kiosk como «dormido», pero Production tiene un canal `kiosk` activo en una organización y un pedido kiosk (consulta de solo lectura, 02/12/2026). No existe feature de plan `kiosk`. Confirmar si el uso es intencionado y verificar el secreto de firma en Vault y las reglas WAF de Vercel antes de comercializarlo | N2 | Baseline `kiosk` (SDD-035) |
+| OQ-36 | `activity-audit` | Ningún test afirma que `authenticated` no pueda insertar, actualizar ni borrar en `activity_log`; solo se comprobó el privilegio en Production (solo `SELECT`). Decidir si se añade una prueba de denegación a la invariante de CI | N1 | Baseline `activity-audit` (SDD-035) |
+
 ## Deuda técnica conocida
 
 | ID | Asunto | Observación |
