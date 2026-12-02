@@ -21,8 +21,8 @@ SUR4 corrige a mano el importe pendiente del resguardo. La auditoría (solo lect
 
 ## Impact
 
-- Prioridad **P1** · nivel **N2** (comportamiento visible a clientes finales: rótulo y diseño del resguardo, y 503 en lugar de PDF con importes vacíos) · clase de merge **M-B**: runtime sin migración, sin tocar billing, Stripe, derechos efectivos, autenticación, tenancy ni RLS; requiere bloque de trabajo autorizado por Ruben.
-- El arquitecto ha dado su parecer favorable al rótulo universal «FALTA POR PAGAR» y al comportamiento 503; ambos quedan **pendientes de ratificación N2 por Ruben** antes de implementar.
+- Prioridad **P1** · nivel **N2** (comportamiento visible a clientes finales: rótulo y diseño del resguardo, y 503 en lugar de PDF con importes vacíos) · clase de merge **M-B**: runtime sin migración, sin tocar billing, Stripe, derechos efectivos, autenticación, tenancy ni RLS; bloque de trabajo autorizado por Ruben.
+- **N2 ratificado por Ruben el 02/12/2026:** rótulo «FALTA POR PAGAR» en todos los tenants y página HTML 503 cuando no pueda generarse un resguardo económicamente fiable. Implementación autorizada como bloque M-B, sujeta a revisión arquitectónica y CI. Se mantienen los dos juegos de rótulos de `orderLabels`; sin migraciones, RPC, cambios en `work-sheet-rules.ts` ni cambios de infraestructura (cualquier necesidad de ese tipo se escala al arquitecto).
 - Requisitos: FIN-05, FIN-06, FIN-07, FIN-08 (`ADDED`). FIN-01 (cobrado ≤ total) se apoya sin cambios.
 - Ámbito de ficheros de la implementación (cualquier otro fichero en el diff es motivo de revisión; ver tarea 4.2):
   - Nuevos: `lib/print/receipt-amounts.ts` y `lib/print/receipt-amounts.test.ts`.

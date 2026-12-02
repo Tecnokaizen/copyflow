@@ -1,4 +1,4 @@
-Sin tareas de migración: el change no tiene migración ni toca Stripe. Cada commit referencia el ID de requisito. Este change es documental hasta que Ruben ratifique el nivel N2 y autorice un bloque de implementación; las tareas siguientes no se ejecutan antes.
+Sin tareas de migración: el change no tiene migración ni toca Stripe. Cada commit referencia el ID de requisito. N2 ratificado e implementación autorizada por Ruben (bloque M-B, 02/12/2026), sujeta a revisión arquitectónica y CI verde; sin migraciones, RPC, cambios en `work-sheet-rules.ts` ni de infraestructura.
 
 ## 1. Preparación (FIN-05 a FIN-08)
 
