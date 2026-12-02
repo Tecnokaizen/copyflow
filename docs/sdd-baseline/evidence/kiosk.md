@@ -1,0 +1,16 @@
+# Matriz de evidencias — `kiosk`
+
+Spec: `openspec/specs/kiosk/spec.md` (tras archivar `baseline-kiosk-01`). Convenciones: `docs/sdd-baseline/capabilities.md` §5. Evidencia por símbolo, no por línea.
+
+**Observado sobre `main` `f3084b1`** (02/12/2026). Ejecución de referencia: workflow *Release gate* [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187), success (`npx tsx --test` y suites SQL listadas en `.github/workflows/release-gate.yml`).
+
+Cobertura: **Parcial** (6 requisitos de la baseline mínima). Fuera de la baseline: el formulario y su presentación, la normalización de datos del cliente y la comercialización como feature de plan.
+
+| ID | Aprobación | Implementación | Verificación | Disponibilidad | Evidencias |
+|---|---|---|---|---|---|
+| KIO-01 | N0 · baseline-kiosk-01 | Implementado (`f3084b1`) | PASS (02/12/2026, `f3084b1`, [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187)) | Production: BD (1 canal activo y 1 pedido kiosk, 02/12/2026) | BD: `kiosk_bootstrap`, `submit_kiosk_order` (migraciones `20260915191521`, `20260930140000`) · App: `app/kiosk`, `lib/kiosk/unavailable-response.ts` · Test: `unavailable-response.test.ts`, `phase12_kiosk_public_orders.sql` |
+| KIO-02 | N0 · baseline-kiosk-01 | Implementado (`f3084b1`) | PASS (02/12/2026, `f3084b1`, [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187)) | Production: app + BD (secreto `kiosk_signing_secret`: no verificado en esta baseline) | App: `lib/kiosk/supabase-gateway.ts`, `lib/kiosk/payload.ts` · BD: `kiosk_private.submit_kiosk_order` (migración `20260930140000`) · Doc: `docs/KIOSK-V1-OPERATIONS.md` · Test: `payload.test.ts`, `supabase-gateway.test.ts`, `phase12_kiosk_public_orders.sql` |
+| KIO-03 | N0 · baseline-kiosk-01 | Implementado (`f3084b1`) | PASS (02/12/2026, `f3084b1`, [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187)) | Production: app (reglas WAF de Vercel: no verificadas en esta baseline) | App: `lib/kiosk/trusted-request.ts`, `MAX_KIOSK_BODY_BYTES` (`lib/kiosk/http.ts`), `app/api/kiosk/orders/route.ts` · Test: `trusted-request.test.ts`, `http.test.ts` |
+| KIO-04 | N0 · baseline-kiosk-01 | Implementado (`f3084b1`) | PASS (02/12/2026, `f3084b1`, [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187)) | Production: BD | BD: `admit_kiosk_request`, `kiosk_bootstrap` (migración `20260915191521`) · Test: `phase12_kiosk_public_orders.sql`, `phase12_kiosk_concurrency.sh` |
+| KIO-05 | N0 · baseline-kiosk-01 | Implementado (`f3084b1`) | PASS (02/12/2026, `f3084b1`, [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187)) | Production: app + BD | BD: `kiosk_private.submit_kiosk_order` (migración `20260930140000`) · App: `KIOSK_DESCRIPTION_PLAIN_MAX` (`lib/kiosk/payload.ts`) · Test: `payload.test.ts`, `form-state.test.ts` |
+| KIO-06 | N0 · baseline-kiosk-01 | Implementado (`f3084b1`) | PASS (02/12/2026, `f3084b1`, [run 46917402187](https://github.com/Tecnokaizen/copyflow/actions/runs/46917402187)) | Production: BD (migración `20260930140000`) | BD: `kiosk_private.kiosk_payload_fingerprint`, `submit_kiosk_order` (migración `20260930140000`) · Test: `phase12_kiosk_public_orders.sql`, `phase12_kiosk_concurrency.sh` |
