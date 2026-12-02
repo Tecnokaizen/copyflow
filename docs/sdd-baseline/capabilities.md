@@ -54,6 +54,8 @@ Toda baseline de comportamiento se redacta sobre un commit de `main` y lo regist
 
 *Sin spec* (nada archivado) → *Parcial* (baseline mínima archivada, matriz con evidencias, preguntas abiertas clasificadas) → *Completa* (módulos del alcance cubiertos y verificación registrada por requisito).
 
+El estado vigente de las 17 capacidades está en `coverage.md` (inventariada, especificada, verificada, Production); se actualiza en la PR que archiva cada baseline.
+
 ## 3. Niveles de aprobación
 
 | Nivel | Qué cubre | Quién aprueba |
