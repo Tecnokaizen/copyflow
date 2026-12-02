@@ -7,7 +7,7 @@ SUR4 corrige a mano el importe pendiente del resguardo. La auditoría (solo lect
 - El resguardo muestra Total, Entregado a cuenta y un bloque destacado **FALTA POR PAGAR** con el saldo, una sola vez (la fila «Pendiente de cobro»/«Falta por abonar» desaparece del resguardo, no de la ficha ni de la hoja de trabajo).
 - Debajo del bloque, la nota «Importes a fecha de impresión: DD/MM/AAAA HH:MM», con la misma fecha y hora que la cabecera «Impreso:» (misma fuente, zona horaria del tenant), para que un resguardo antiguo se reconozca como tal.
 - Pedido totalmente abonado: «0,00 €». Total sin definir: «Sin definir» en total y saldo, como hoy.
-- Si los importes no se pueden leer o la respuesta cruda de `order_collection_v1` es malformada o incoherente, la ruta responde 503 con una página HTML mínima de reintento en lugar de un PDF con «—» (**cambio de comportamiento visible**).
+- Si los importes no se pueden leer o la respuesta cruda de `order_collection_v1` es malformada o incoherente, la ruta responde 503 con una página HTML mínima de reintento en lugar de un PDF con «—» (**cambio de comportamiento visible**). La validación exige las tres propiedades (`total_amount`, `paid_amount`, `pending_amount`) y distingue propiedad ausente, `null` legítimo e importe inválido.
 - Fuente de verdad única: `order_collection_v1` / `order_collection_snapshot` (`numeric(20,2)` en la BD); la aplicación no recalcula ni redondea importes. La validación de la respuesta cruda vive en un módulo nuevo y propio del resguardo (`lib/print/receipt-amounts.ts`); el código compartido con la ficha y la hoja de trabajo no se toca.
 - Sin migración, sin campos nuevos, sin cambios de RLS, Stripe ni facturación de GESTCOPY. Mismo documento para todos los tenants: nada específico de SUR4.
 
@@ -17,13 +17,13 @@ SUR4 corrige a mano el importe pendiente del resguardo. La auditoría (solo lect
 (ninguna)
 
 ### Modified Capabilities
-- `orders-finance`: se añaden FIN-05, FIN-06 y FIN-07 (saldo en el resguardo del cliente). La capacidad ya es dueña del «recibo» según `docs/sdd-baseline/capabilities.md`.
+- `orders-finance`: se añaden FIN-05 a FIN-08 (saldo en el resguardo del cliente y fiabilidad de los importes). La capacidad ya es dueña del «recibo» según `docs/sdd-baseline/capabilities.md`.
 
 ## Impact
 
 - Prioridad **P1** · nivel **N2** (comportamiento visible a clientes finales: rótulo y diseño del resguardo, y 503 en lugar de PDF con importes vacíos) · clase de merge **M-B**: runtime sin migración, sin tocar billing, Stripe, derechos efectivos, autenticación, tenancy ni RLS; requiere bloque de trabajo autorizado por Ruben.
 - El arquitecto ha dado su parecer favorable al rótulo universal «FALTA POR PAGAR» y al comportamiento 503; ambos quedan **pendientes de ratificación N2 por Ruben** antes de implementar.
-- Requisitos: FIN-05, FIN-06, FIN-07 (`ADDED`). FIN-01 (cobrado ≤ total) se apoya sin cambios.
+- Requisitos: FIN-05, FIN-06, FIN-07, FIN-08 (`ADDED`). FIN-01 (cobrado ≤ total) se apoya sin cambios.
 - Ámbito de ficheros de la implementación (cualquier otro fichero en el diff es motivo de revisión; ver tarea 4.2):
   - Nuevos: `lib/print/receipt-amounts.ts` y `lib/print/receipt-amounts.test.ts`.
   - Modificados: `lib/print/types.ts` (solo el tipo del resguardo), `lib/print/receipt.ts`, `lib/print/load-receipt.ts`, `lib/print/receipt-pdf/render.tsx`, `lib/print/receipt-pdf/fixture.ts`, `app/api/orders/[id]/receipt/route.ts`, `lib/print/receipt.test.ts`, `lib/print/receipt-http.test.ts`, `lib/print/receipt-pdf/render.test.ts` y la matriz `docs/sdd-baseline/evidence/orders-finance.md`.
@@ -41,7 +41,7 @@ SUR4 corrige a mano el importe pendiente del resguardo. La auditoría (solo lect
 2. La nota bajo el bloque muestra la fecha y la hora de impresión, iguales a las de la cabecera.
 3. Registrar un cobro y volver a abrir el resguardo refleja el nuevo saldo sin recargar caché ni regenerar nada a mano.
 4. Un cobro anulado no cuenta; un pedido pagado del todo muestra 0,00 €; sin total, «Sin definir».
-5. Si `order_collection_v1` falla o devuelve importes malformados o incoherentes, la respuesta es 503 con una página HTML legible y reintentable, y no se genera PDF.
-6. Logo, color de marca, pie configurado, rótulos personalizados de Total y A cuenta (`order_custom_labels`) y numeración de páginas se mantienen.
+5. Si `order_collection_v1` falla, falta cualquiera de sus tres campos de importe o devuelve importes malformados, negativos o incoherentes, la respuesta es 503 con una página HTML legible y reintentable, y no se genera PDF; un total nulo legítimo imprime «Sin definir».
+6. Logo, color de marca, pie configurado, el juego de rótulos del tenant para Total y A cuenta (estándar o, con `order_custom_labels`, «Total pedido» y «A cuenta») y numeración de páginas se mantienen.
 7. El PDF se imprime en A4 sin cortes; el texto extraído contiene «FALTA POR PAGAR» y el importe con formato `1.234,56 €`.
 8. La hoja de trabajo y la ficha del pedido siguen mostrando sus tres filas de importe sin cambios.

@@ -24,7 +24,7 @@ Gestcopy SHALL print on the customer receipt the order total, the amount paid on
 - **THEN** the receipt shows `1.234,56 €` as total and as outstanding balance and `0,00 €` as paid on account
 
 ### Requirement: FIN-06 FALTA POR PAGAR destacado y vigencia
-Gestcopy SHALL show the outstanding balance on the customer receipt exactly once, as a highlighted block labelled `FALTA POR PAGAR`, and below it a note giving the date and time of printing in the tenant time zone, equal to the printing date and time of the receipt header. It MUST NOT repeat the balance as a separate amount row. A fully paid order SHALL show `0,00 €` and an order without total SHALL show `Sin definir`. Branding, footer and amount labels of the tenant SHALL be kept.
+Gestcopy SHALL show the outstanding balance on the customer receipt exactly once, as a highlighted block labelled `FALTA POR PAGAR` with a note below it giving the printing date and time of the header in the tenant time zone, and MUST NOT repeat it as a separate row. A fully paid order SHALL show `0,00 €` and an order without total `Sin definir`. The receipt SHALL keep the tenant's branding, footer and label set for the total and paid rows (custom names only with `order_custom_labels`).
 
 #### Scenario: Saldo una sola vez
 - **WHEN** a member opens the receipt of an order with an outstanding balance
@@ -44,31 +44,26 @@ Gestcopy SHALL show the outstanding balance on the customer receipt exactly once
 - **WHEN** a member opens its customer receipt
 - **THEN** total and highlighted balance show `Sin definir`
 
-#### Scenario: Rótulos personalizados
-- **GIVEN** a tenant with the feature `order_custom_labels`
+#### Scenario: Rótulos estándar
+- **GIVEN** a tenant without the feature `order_custom_labels`
 - **WHEN** a member opens a customer receipt
-- **THEN** total and paid rows use that tenant's labels and the balance block is still labelled `FALTA POR PAGAR`
+- **THEN** the total and paid rows are named `Total del pedido` and `Entregado a cuenta` and the balance block is labelled `FALTA POR PAGAR`
+
+#### Scenario: Rótulos personalizados
+- **GIVEN** a tenant with the feature `order_custom_labels`, whose names differ from the standard ones
+- **WHEN** a member opens a customer receipt
+- **THEN** the total and paid rows are named `Total pedido` and `A cuenta`, neither standard name appears, and the balance block is still labelled `FALTA POR PAGAR`
 
 #### Scenario: Hoja de trabajo intacta
 - **WHEN** a member opens the work sheet of an order
 - **THEN** it keeps showing its three amount rows with their existing labels
 
 ### Requirement: FIN-07 Sin resguardo con importes no fiables
-Gestcopy MUST NOT generate a customer receipt when the amounts cannot be read, when the raw response of the database is not a successful answer with well-formed two-decimal amounts, or when the balance is negative or differs from total minus paid on account compared in whole cents, and SHALL answer HTTP 503 with a minimal HTML page offering a retry and no PDF instead. An order that does not exist in the session tenant MUST keep answering 404.
+Gestcopy MUST NOT generate a customer receipt when the amounts cannot be read or are not reliable as defined in FIN-08, and SHALL answer HTTP 503 with a minimal HTML page offering a retry and no PDF instead. An order that does not exist in the session tenant MUST keep answering 404 without reading its amounts.
 
 #### Scenario: Lectura de importes fallida
 - **WHEN** the amounts of the order cannot be read while generating the receipt
 - **THEN** the request is answered with HTTP 503 and no PDF is produced
-
-#### Scenario: Importes incoherentes
-- **GIVEN** amounts where the balance differs from total minus paid on account
-- **WHEN** the receipt is generated
-- **THEN** the request is answered with HTTP 503 and no PDF is produced
-
-#### Scenario: Importe malformado
-- **GIVEN** a response in which an amount is not a two-decimal number
-- **WHEN** the receipt is generated
-- **THEN** the request is answered with HTTP 503 and the malformed amount is not shown as a dash or as `Sin definir`
 
 #### Scenario: Página de reintento
 - **WHEN** the receipt answers HTTP 503 because of the amounts
@@ -78,3 +73,56 @@ Gestcopy MUST NOT generate a customer receipt when the amounts cannot be read, w
 - **GIVEN** an order that belongs to another tenant
 - **WHEN** a member requests its receipt
 - **THEN** the request is answered with HTTP 404 and the amounts are not read
+
+### Requirement: FIN-08 Respuesta de importes completa y coherente
+Gestcopy SHALL accept the raw answer of the database for a receipt only if it reports success and contains the fields total_amount, paid_amount and pending_amount, treating a missing field as an error and never as null. The paid amount and any non-null total or balance MUST be non-negative two-decimal amounts; total and balance MUST be null together only when the order has no total; otherwise the balance MUST equal total minus paid on account in whole cents.
+
+#### Scenario: Respuesta sin éxito
+- **GIVEN** a raw answer that does not report success
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no PDF is produced
+
+#### Scenario: Falta total_amount
+- **GIVEN** a raw answer without the field `total_amount`
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and the order is not shown as having no total
+
+#### Scenario: Falta paid_amount
+- **GIVEN** a raw answer without the field `paid_amount`
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no paid amount of `0,00 €` is shown
+
+#### Scenario: Falta pending_amount
+- **GIVEN** a raw answer without the field `pending_amount`
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no balance is shown
+
+#### Scenario: Total nulo legítimo
+- **GIVEN** a raw answer with the three fields present, `total_amount` and `pending_amount` null and `paid_amount` `0.00`
+- **WHEN** the receipt is generated
+- **THEN** the receipt is produced showing `Sin definir` as total and as balance
+
+#### Scenario: Saldo con total nulo
+- **GIVEN** a raw answer with `total_amount` null and a non-null `pending_amount`
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no PDF is produced
+
+#### Scenario: Cobrado nulo
+- **GIVEN** a raw answer with `paid_amount` null
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no PDF is produced
+
+#### Scenario: Importe malformado
+- **GIVEN** a response in which an amount is not a two-decimal number
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and the malformed amount is not shown as a dash or as `Sin definir`
+
+#### Scenario: Saldo negativo
+- **GIVEN** a raw answer whose balance is negative
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no PDF is produced
+
+#### Scenario: Importes incoherentes
+- **GIVEN** amounts where the balance differs from total minus paid on account in whole cents
+- **WHEN** the receipt is generated
+- **THEN** the request is answered with HTTP 503 and no PDF is produced
