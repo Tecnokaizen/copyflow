@@ -14,6 +14,22 @@
 8. **Cliente.** El formulario genera `crypto.randomUUID()` al abrirse, lo envía en la cabecera `Idempotency-Key` y lo conserva mientras el alta no tenga éxito (error de red, 5xx); tras el éxito o al abrir un formulario nuevo se genera otra. Una clave con formato no UUID se rechaza con 400.
 9. **Concesión mínima.** `GRANT INSERT (idempotency_key, idempotency_hash)` a `authenticated`; sin `UPDATE`, así que un cliente no puede reasignar la clave de un pedido existente. El comentario de la ruta ya exige ampliar el `GRANT` antes de añadir columnas al `INSERT`.
 
+## Plan de pruebas de concurrencia, replay e integridad transaccional
+
+Decisión N1 (02/12/2026): 409 entre miembros distintos; Kiosk y voz/IA fuera del alcance inicial. Las pruebas se diseñan para que cada garantía tenga su capa:
+
+**Replay (BD, suite `phase76`, una sesión).** Misma clave y tenant: el segundo `INSERT` falla con `23505` sobre `orders_tenant_idempotency_key_uidx` y queda un solo pedido; clave en otro tenant no choca; sin clave no se deduplica (dos altas sin clave dan dos pedidos); el `GRANT` a `authenticated` cubre las dos columnas pero no `UPDATE`, y `anon` no inserta.
+
+**Integridad transaccional (BD, suite `phase76`).** El `INSERT` que choca se ejecuta dentro de un subbloque con excepción (savepoint) y se comprueba, tras revertirlo: (a) `order_number_counters.last_number` igual que antes; (b) la siguiente alta recibe la referencia consecutiva, sin hueco; (c) `activity_log` tiene una sola entrada `order.created` para el pedido ganador; (d) `row_version` del ganador sin cambios.
+
+**Concurrencia real (dos sesiones, job Database).** Un script de shell abre dos conexiones `psql`: la sesión A inserta con la clave K y espera (`pg_sleep`) sin confirmar; B intenta el mismo `INSERT` y debe **bloquearse** (el índice único espera a la transacción en curso); A confirma y B recibe `23505` solo entonces. Se comprueba un solo pedido, una referencia consumida y una sola actividad. Si A hace `ROLLBACK`, B inserta con éxito (la clave no queda quemada por un intento fallido).
+
+**Concurrencia de aplicación (E2E Staging, `e2e/staging`).** Diez `POST /api/orders` simultáneos con la misma clave y contenido: exactamente un 201 y nueve 200 con `replay: true` e idéntico `id`/`reference`; una fila, una actividad. Con diez claves distintas: diez pedidos con referencias distintas y consecutivas.
+
+**Replay y contrato (pruebas de la ruta, `lib/orders/`).** Mismo miembro y misma huella → 200 `replay: true`; otro miembro (mismo tenant) → 409 sin datos del pedido ajeno; misma clave con huella distinta → 422 `idempotency_key_reuse`; clave no UUID → 400; sin cabecera → igual que hoy; fallo de red simulado tras el `INSERT` (la respuesta no llega) y reintento → el mismo pedido.
+
+**Pérdida de respuesta.** El caso de fondo del cambio: el cliente no recibe la respuesta del primer intento. Está cubierto por «replay» (el segundo intento es indistinguible de la pérdida) y por la prueba de aplicación.
+
 ## Orden de migración
 
 A (aditiva): columnas, índice y `GRANT`. Después la aplicación que envía y lee la clave. Hasta entonces la aplicación vigente inserta sin las columnas nuevas y no se ve afectada. La obligatoriedad de la clave, si se decide, es otro change.
@@ -21,6 +37,6 @@ A (aditiva): columnas, índice y `GRANT`. Después la aplicación que envía y l
 ## Riesgos y preguntas abiertas
 
 - Aplicar en Production exige autorización independiente, backup B1.3 verificado (<2 h) y verificación posterior.
-- **Pregunta N1:** ¿el reintento de otro miembro con la misma clave debe ser 409 (propuesto) o devolver el pedido? Se propone 409 por no exponer datos.
-- **Pregunta N1:** ¿alcance a las altas de Kiosk y de voz/IA? Se deja fuera: tienen su propio flujo y su propia clave natural; se abriría como change aparte si se demuestra duplicación.
+- **Decidido por N1 (02/12/2026):** el reintento de otro miembro con la misma clave responde 409.
+- **Decidido por N1 (02/12/2026):** Kiosk y voz/IA quedan fuera del alcance inicial; tienen su propio flujo y se abrirían como change aparte si se demuestra duplicación.
 - Un pedido creado antes del cambio no tiene clave: no se deduplica retroactivamente.

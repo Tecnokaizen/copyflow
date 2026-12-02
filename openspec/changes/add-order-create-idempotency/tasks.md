@@ -14,8 +14,11 @@
 
 - [ ] 3.1 `supabase/tests/phase76_order_create_idempotency.sql`: misma clave dos veces → un solo pedido (ORD-08)
 - [ ] 3.2 Misma suite: la clave repetida no consume referencia (la siguiente alta recibe la referencia consecutiva) y deja una sola entrada `order.created` (ORD-08)
-- [ ] 3.3 Misma suite: misma clave en otro tenant no choca; sin clave no se deduplica (ORD-08)
-- [ ] 3.4 Pruebas de la ruta en `lib/orders/`: replay 200, otro miembro 409, huella distinta 422, clave inválida 400, sin clave igual que hoy (ORD-08)
+- [ ] 3.3 Misma suite: misma clave en otro tenant no choca; sin clave no se deduplica; `UPDATE` de la clave denegado a `authenticated` (ORD-08)
+- [ ] 3.3b Misma suite: el `INSERT` que choca (subbloque con excepción) deja intactos `order_number_counters`, `row_version` y la actividad, y la siguiente alta recibe la referencia consecutiva (ORD-08)
+- [ ] 3.3c Prueba de dos sesiones `psql` en el job Database: B se bloquea hasta que A confirma y recibe `23505`; si A hace `ROLLBACK`, B inserta (ORD-08)
+- [ ] 3.3d E2E Staging: diez altas simultáneas con la misma clave → un 201, nueve 200 `replay`, una fila y una actividad; diez claves distintas → diez referencias consecutivas (ORD-08)
+- [ ] 3.4 Pruebas de la ruta en `lib/orders/`: replay 200, otro miembro 409 sin datos ajenos, huella distinta 422, clave inválida 400, sin clave igual que hoy, respuesta perdida y reintento (ORD-08)
 - [ ] 3.5 Prueba del formulario: la clave se conserva en el reintento y se renueva tras el éxito
 - [ ] 3.6 Añadir la suite al job Database de `release-gate.yml` y comprobar `ci/release-gate/db-suite-coverage.test.ts`
 
