@@ -33,6 +33,32 @@ begin
     raise exception 'release gate: anon table privileges: %', v_offenders;
   end if;
 
+  -- 2b. anon holds no privilege at all on public relations, including the
+  -- structural ones (REFERENCES, TRIGGER, MAINTAIN) that has_table_privilege
+  -- checks above do not cover. Read from the ACL so it works on any PG major.
+  select string_agg(c.relname || ':' || a.privilege_type, ', ' order by c.relname, a.privilege_type) into v_offenders
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(c.relacl) as a
+  where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
+    and a.grantee = 'anon'::regrole;
+  if v_offenders is not null then
+    raise exception 'release gate: anon holds table privileges: %', v_offenders;
+  end if;
+
+  -- 2c. Default privileges of postgres in public must not hand anon anything on
+  -- tables created by future migrations.
+  select string_agg(a.privilege_type, ', ' order by a.privilege_type) into v_offenders
+  from pg_default_acl d
+  join pg_namespace n on n.oid = d.defaclnamespace
+  cross join lateral aclexplode(d.defaclacl) as a
+  where n.nspname = 'public' and d.defaclobjtype = 'r'
+    and d.defaclrole = 'postgres'::regrole
+    and a.grantee = 'anon'::regrole;
+  if v_offenders is not null then
+    raise exception 'release gate: default privileges grant anon on new tables: %', v_offenders;
+  end if;
+
   -- 3. authenticated cannot TRUNCATE (not covered by RLS).
   select string_agg(c.relname, ', ' order by c.relname) into v_offenders
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
