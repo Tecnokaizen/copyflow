@@ -697,7 +697,9 @@ describe("shared work sheet collection summary", () => {
             customLabels, amounts: { total: scenario.total, paid: scenario.paid, pending: scenario.pending },
             businessName: "Taller Norte", brandColor: "#163b4c", footer: "", timeZone: "Europe/Madrid", printedAt: new Date("2026-10-30T10:00:00Z"),
           });
-          assert.deepEqual(loaded.model.amounts, receipt.amounts);
+          // FIN-06: the receipt shows total and paid as rows and the balance in its own block.
+          assert.deepEqual(loaded.model.amounts.slice(0, 2), receipt.amounts);
+          assert.equal(loaded.model.amounts[2].value, receipt.balance.value);
           assert.deepEqual(h.supabase.calls.filter((call) => call.table === "rpc:order_collection_v1").map((call) => call.args), [[{ p_order_id: ORDER_ID }]]);
           const html = render(loaded.model);
           const heading = html.slice(html.indexOf('class="ws-summary"'), html.indexOf('</dl>', html.indexOf('class="ws-summary"')));

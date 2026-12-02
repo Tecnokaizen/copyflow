@@ -8,7 +8,8 @@ import {
   type CustomerReceiptSource,
 } from "@/lib/print/receipt";
 import type { CustomerReceiptModel } from "@/lib/print/types";
-import { loadCollectionAmounts, loadOrderFileLocation } from "@/lib/print/work-sheet-queries";
+import { loadReceiptAmounts } from "@/lib/print/receipt-amounts";
+import { loadOrderFileLocation } from "@/lib/print/work-sheet-queries";
 import { isUuid } from "@/lib/team/payload";
 import {
   brandColorFromBranding,
@@ -22,6 +23,8 @@ import { resolveTimeZone } from "@/lib/time/zoned-day";
 
 export type CustomerReceiptLoad =
   | { status: "not_found" }
+  /** FIN-07: the amounts could not be read or are not reliable (FIN-08). */
+  | { status: "amounts_unavailable" }
   | { status: "ok"; model: CustomerReceiptModel; logo: StoredLogo | null };
 
 /**
@@ -46,16 +49,18 @@ export async function loadCustomerReceipt(
     .maybeSingle();
   if (error || !order) return { status: "not_found" };
 
-  const [{ data: settings }, customLabels, amounts, fileLocation] = await Promise.all([
+  const [{ data: settings }, customLabels, receiptAmounts, fileLocation] = await Promise.all([
     supabase
       .from("tenant_settings")
       .select("business_name, branding, timezone")
       .eq("tenant_id", tenant.id)
       .maybeSingle(),
     tenantHasFeature(supabase, tenant.id, ORDER_FEATURE_CODES.customLabels),
-    loadCollectionAmounts(supabase, id),
+    loadReceiptAmounts(supabase, id),
     loadOrderFileLocation(supabase, tenant.id, id, "customer"),
   ]);
+
+  if (receiptAmounts.status !== "ok") return { status: "amounts_unavailable" };
 
   const branding = settings?.branding;
   const logo = storedLogoFromBranding(branding);
@@ -65,7 +70,7 @@ export async function loadCustomerReceipt(
     logo: logo && logoKeyBelongsToTenant(logo.storageKey, tenant.id) ? logo : null,
     model: customerReceiptModel(order as unknown as CustomerReceiptSource, {
       customLabels,
-      amounts,
+      amounts: receiptAmounts.amounts,
       businessName: displayBusinessName({
         businessName: settings?.business_name,
         tenantName: tenant.name,

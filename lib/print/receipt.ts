@@ -3,15 +3,13 @@
 // priority, file names or status, payment detail or external_folder_url (the
 // file location arrives already reduced to a safe label, see file-location).
 import { orderLabels, RECEIPT_DESCRIPTION_TITLE } from "@/lib/orders/labels";
+import { formatOrderMoney } from "@/lib/orders/money";
 import { formatPrintTimestamp } from "@/lib/print/format";
 import { FILE_LOCATION_LABEL, NO_FILES_TEXT } from "@/lib/print/file-location";
 import { printInvoice } from "@/lib/print/invoice";
+import type { ReceiptAmounts } from "@/lib/print/receipt-amounts";
 import type { CustomerReceiptModel, PrintFact } from "@/lib/print/types";
-import {
-  amountFacts,
-  printableService,
-  type CollectionAmounts,
-} from "@/lib/print/work-sheet-rules";
+import { printableService } from "@/lib/print/work-sheet-rules";
 import { richTextToPlainText } from "@/lib/rich-text/html";
 
 /** The closed list of order fields of the receipt (a code test guards it). */
@@ -49,7 +47,8 @@ export type CustomerReceiptSource = {
 export type CustomerReceiptInput = {
   /** order_custom_labels: only the names of the amounts change (N16). */
   customLabels: boolean;
-  amounts: CollectionAmounts | null;
+  /** Already validated by validateReceiptAmounts (FIN-08). */
+  amounts: ReceiptAmounts;
   businessName: string;
   brandColor: string;
   /** The footer the tenant configured for its documents (#144). */
@@ -84,6 +83,10 @@ export function receiptFilename(reference: string | null | undefined): string {
   return `Resguardo-${safe || "pedido"}.pdf`;
 }
 
+/** FIN-06: fixed for every tenant; it is a document for the end customer. */
+export const RECEIPT_BALANCE_LABEL = "FALTA POR PAGAR";
+const UNDEFINED_AMOUNT = "Sin definir";
+
 export function customerReceiptModel(
   order: CustomerReceiptSource,
   input: CustomerReceiptInput
@@ -96,6 +99,8 @@ export function customerReceiptModel(
     .map((line) => line.trim())
     .filter(Boolean);
   const storeName = text(order.store?.name);
+  const printedAt = formatPrintTimestamp(input.printedAt.toISOString(), input.timeZone) ?? "";
+  const money = (value: string | null) => (value === null ? UNDEFINED_AMOUNT : formatOrderMoney(value));
 
   return {
     documentTitle: `Resguardo ${reference}`,
@@ -105,14 +110,22 @@ export function customerReceiptModel(
     businessName: text(input.businessName) ?? "",
     brandColor: input.brandColor,
     footer: input.footer,
-    printedAt: formatPrintTimestamp(input.printedAt.toISOString(), input.timeZone) ?? "",
+    printedAt,
     client: facts([
       ["Nombre", order.client?.name],
       ["Empresa", order.client?.company_name],
       ["Teléfono", order.client?.phone],
       ["Email", order.client?.email],
     ]),
-    amounts: amountFacts(input.amounts, labels),
+    amounts: [
+      { label: labels.total, value: money(input.amounts.total) },
+      { label: labels.paid, value: money(input.amounts.paid) },
+    ],
+    balance: {
+      label: RECEIPT_BALANCE_LABEL,
+      value: money(input.amounts.pending),
+      note: `Importes a fecha de impresión: ${printedAt}`,
+    },
     dates: [
       {
         label: "Entrega prevista",

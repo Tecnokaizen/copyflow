@@ -25,6 +25,11 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", borderBottomWidth: 0.5, borderBottomColor: "#dbe3e8", paddingVertical: 3 },
   rowValue: { fontWeight: 700, textAlign: "right" },
   box: { borderWidth: 1, borderColor: "#25333e", borderRadius: 2, padding: 10, minHeight: 120 },
+  balance: { borderWidth: 1.5, borderRadius: 2, paddingHorizontal: 8, paddingVertical: 6, marginTop: 8, marginBottom: 6 },
+  balanceLine: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  balanceLabel: { fontSize: 9, fontWeight: 700 },
+  balanceValue: { fontSize: 16, fontWeight: 700, textAlign: "right" },
+  balanceNote: { fontSize: 7.5, color: MUTED, marginTop: 3 },
   paragraph: { marginBottom: 3 },
   bottom: { marginTop: 10 },
   bottomValue: { fontWeight: 700, textAlign: "right", maxWidth: 360 },
@@ -117,6 +122,13 @@ export async function renderCustomerReceiptPdf(model: CustomerReceiptModel, logo
         </View>
         <View style={s.column}>
           <Rows rows={model.amounts} />
+          <View style={[s.balance, { borderColor: model.brandColor }]} wrap={false}>
+            <View style={s.balanceLine}>
+              <Text style={s.balanceLabel}>{model.balance.label}</Text>
+              <Text style={s.balanceValue}>{model.balance.value}</Text>
+            </View>
+            <Text style={s.balanceNote}>{model.balance.note}</Text>
+          </View>
           <Rows rows={model.dates} />
           {model.pickup ? <Rows rows={[model.pickup]} /> : null}
         </View>
