@@ -1,19 +1,29 @@
 ## Contexto
 
-`tenants_update_owner_admin` permite a owner/admin actualizar cualquier columna de su fila y `authenticated` conserva `UPDATE` sobre la tabla. El slug alimenta el host (`lib/tenant/hostname.ts`) y el prefijo de referencia (`tg_assign_order_reference`, `tg_assign_quote_reference`).
+`tenants_update_owner_admin` permite a owner/admin actualizar cualquier columna de su fila y `authenticated` conserva `UPDATE` sobre la tabla. El slug alimenta:
+
+- el host y los orígenes de confianza (`lib/tenant/hostname.ts`, `trusted-host.ts`, `trusted-origin.ts`, `app-origin.ts`);
+- las URLs de invitación (`lib/tenant/invitation-url.ts`) y las públicas de Kiosk (`submit_kiosk_order(p_tenant_slug, …)`);
+- el prefijo de referencia que `tg_assign_order_reference` y `tg_assign_quote_reference` toman del slug en el momento de insertar;
+- borradores de sesión en el navegador (`lib/orders/session-draft.ts`).
+
+Las referencias ya asignadas se guardan como texto y no cambian.
 
 ## Decisiones
 
-1. **Trigger, no revocación por columnas.** Un trigger `BEFORE UPDATE OF slug` en `public.tenants` conserva el resto de columnas editables sin tener que mantener una lista de `GRANT` por columna que cada columna nueva deba actualizar. Capa que lo garantiza: BD (función de trigger + trigger).
-2. **Mismo criterio que `trg_tenants_active_immutable`:** rechazar solo cuando `auth.uid() is not null` (cliente con JWT); las rutas de servicio y el propietario de la base de datos no pasan por esta restricción. Así un renombrado excepcional sigue siendo posible como operación de operador revisada, sin abrirlo a clientes.
-3. **Función con `search_path` vacío y `EXECUTE` solo para `postgres`**, como el resto de funciones de trigger (`20260925150000_harden_security_definer_trigger_execute_v1`).
-4. **Sin cambios de aplicación:** ninguna ruta escribe `slug`; la API devolverá el error de PostgREST de forma natural.
+1. **Trigger con marcador, no revocación por columnas.** `BEFORE UPDATE OF slug` en `public.tenants` rechaza con 42501 todo cambio de `slug` salvo que la transacción lleve `app.tenant_slug_change = 'validated'`, que solo fija `rename_tenant_slug_v1`. Mismo patrón que `app.order_lifecycle`. Conserva el resto de columnas editables sin mantener una lista de `GRANT` por columna. Capa: BD (función de trigger + trigger).
+2. **Estricto para todos los roles, incluidos `service_role` y el propietario de la base de datos.** El diseño anterior dejaba pasar a `service_role` y a `postgres`; una excepción administrativa tenía que ser trazable y eso no lo era. Ahora una migración o un script que toque el slug debe pasar por el procedimiento y deja rastro. Coste: ninguna ruta de servicio puede renombrar «de pasada»; se comprueba que no existe ninguna.
+3. **Procedimiento de operador `rename_tenant_slug_v1(p_tenant_id uuid, p_new_slug text, p_authorization_ref text, p_reason text)`.** `SECURITY DEFINER`, `search_path` vacío, `EXECUTE` revocado a `public`, `anon` y `authenticated`, concedido solo a `service_role`. Exige referencia y motivo no vacíos; bloquea la fila (`FOR UPDATE`); si el slug nuevo es el actual devuelve replay sin escribir; valida `tenants_slug_format`, la lista reservada y `tenants_slug_unique`. La lista reservada vive hoy dentro de `create_organization` (OQ-12): se reutiliza el mismo conjunto de valores y se deja anotado que unificarla es otro change.
+4. **Auditoría en tabla propia.** `tenant_slug_changes (id, tenant_id, old_slug, new_slug, authorization_ref, reason, changed_at)`; RLS activada sin políticas para clientes; trigger que prohíbe `UPDATE` y `DELETE`. No se usa `activity_log` porque exige un `user_id` autenticado y aquí el actor es el operador con service role. `authorization_ref` apunta a la decisión que lo permite (SDD-nnn o PR).
+5. **Sin ruta ni pantalla.** El procedimiento no se expone en `app/api/**`. Se invoca desde el SQL editor o un script de operador con service role. Cada uso en Production es una operación sensible que requiere autorización expresa de Ruben.
+6. **Efectos de un renombrado, a verificar antes de cada uso.** El host anterior deja de resolver y no hay redirección; las invitaciones y URLs de Kiosk ya enviadas dejan de funcionar; las referencias nuevas usan el prefijo nuevo y las antiguas conservan el suyo. El procedimiento no intenta compensar nada de eso.
 
 ## Orden de migración
 
-Una migración aditiva (función + trigger). No hay fase de retirada. Rollback: `DROP TRIGGER` + `DROP FUNCTION`.
+Una migración aditiva (tabla, función del procedimiento, función de trigger y triggers). No hay fase de retirada. Rollback: `DROP TRIGGER`, `DROP FUNCTION` y `DROP TABLE` (conservar la tabla si ya contiene filas).
 
 ## Riesgos y preguntas abiertas
 
 - Aplicar en Production exige autorización independiente, backup B1.3 verificado (<2 h) y verificación posterior (patrón SDD-027).
-- Decisión del arquitecto: confirmar que el propietario de la base de datos y `service_role` conservan la capacidad de renombrar (opción recomendada) frente a bloquearlos también.
+- Si algún script de operador existente actualiza `tenants.slug`, dejará de funcionar: confirmar por búsqueda en `scripts/`, `supabase/seeds/` y `docs/` antes de aplicar.
+- Decisión del arquitecto: confirmar que cerrar también `service_role` y el propietario de la base de datos es lo deseado (recomendado, por la trazabilidad exigida).
