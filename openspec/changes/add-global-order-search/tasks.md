@@ -1,4 +1,4 @@
-Sin tareas de migración: el change no tiene migración. Cada commit referencia el ID de requisito. Este change es documental hasta que Ruben autorice un bloque de implementación; las tareas 1 a 6 no se ejecutan antes.
+Sin tareas de migración: el change no tiene migración. Cada commit referencia el ID de requisito. Implementación autorizada por Ruben (bloque M-B, 02/12/2026), sujeta a revisión arquitectónica y CI verde; sin migraciones, RPC ni cambios de infraestructura. La puerta 1.1 va primero.
 
 ## 1. Puerta de verificación y lógica pura (ORD-09, ORD-10, ORD-12)
 
@@ -69,6 +69,10 @@ ORD-14
 - [ ] 4.37 «Sin resultados»: `global-search-ui.test.ts` y marcado con `renderToStaticMarkup`, el estado vacío muestra el mensaje y la región `aria-live` anuncia 0 resultados
 - [ ] 4.38 «Teclado»: `global-search-ui.test.ts` (flechas mueven el resaltado con tope en los extremos, Enter devuelve el `id` resaltado) y E2E Staging con teclado solo
 - [ ] 4.39 «Pantalla de móvil»: E2E Staging con viewport de 360 px, sin desplazamiento horizontal y resultados seleccionables
+
+Permisos y privacidad
+- [ ] 4.41 Permisos por rol: `global-search-route.test.ts`, los cinco roles de membresía reciben resultados y el resto de casos (sin sesión, sin membresía) no; `global-search-ui.test.ts` comprueba botón y atajo solo con `canReadOperationalOverview`
+- [ ] 4.42 Privacidad de logs: `global-search-route.test.ts`, la ruta no escribe el texto buscado en `console` ni en el cuerpo de los errores
 
 Integración en CI
 - [ ] 4.40 Añadir `phase79_orders_global_search` al job Database de `.github/workflows/release-gate.yml`. Verificación: `ci/release-gate/db-suite-coverage.test.ts` en verde
