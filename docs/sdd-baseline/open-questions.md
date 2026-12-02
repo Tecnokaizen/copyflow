@@ -14,6 +14,10 @@ Un comportamiento observado sospechoso no es requisito: se registra aquí y la b
 | OQ-06 | `files-storage` | Comportamiento «fail-open» señalado en la baseline mínima de `files-storage` (FIL-01/02): decidir si es intencionado antes de convertirlo en requisito | Por clasificar | Plan de implantación SDD, §7 |
 | OQ-07 | `billing-plans` | Ledger de IA (BR-32): sin capacidad propia hasta decidir `ai-voice-orders` | N2 | Plan de implantación SDD, §7 |
 | OQ-08 | `billing-plans` | Stripe Live diferido (cuenta definitiva pendiente). Disponibilidad «Desactivado» hasta una autorización sensible independiente | N2 | Decisión previa |
+| OQ-09 | `platform-tenancy` | `tenants.slug` es modificable por owner/admin vía PostgREST: `authenticated` conserva `UPDATE` sobre `tenants` y la política `tenants_update_owner_admin` no restringe columnas; no hay trigger sobre `slug`. Verificado en Production el 02/12/2026. El slug es el host del tenant y el prefijo de la referencia de pedidos. Lo resuelve `add-tenant-slug-immutability` | N1 | Auditoría SDD inverso (R-05/DB-A), reconfirmado en `baseline-platform-tenancy-01` |
+| OQ-10 | `platform-tenancy` | La puerta de tenant inactivo del proxy ignora los errores de lectura de `tenants` (registra y continúa). El contexto de tenant sigue siendo fail-closed en `getCurrentTenant` (`active = true`); decidir si la puerta debe ser también fail-closed | N1 | `baseline-platform-tenancy-01` |
+| OQ-11 | `platform-tenancy` | `tenant_domains` es editable por owner/admin con `verified` autodeclarado y los dominios propios no se resuelven (se clasifican no confiables). Decidir si se retira la edición o se implementa la verificación | N1 | Auditoría SDD inverso (R-06/DB-B), `baseline-platform-tenancy-01` |
+| OQ-12 | `platform-tenancy` | `create_internal_organization_v1` (solo `service_role`) no aplica la lista de slugs reservados que sí aplica `create_organization`. Decidir si es intencionado | N1 | `baseline-platform-tenancy-01` |
 
 La auditoría de lanzamiento tiene dos meses: lo ya resuelto se descarta al redactar la baseline.
 
