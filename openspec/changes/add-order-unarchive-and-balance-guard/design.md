@@ -19,6 +19,9 @@ Datos de Production (02/12/2026, solo lectura): 605 pedidos activos y 10 archiva
    - `archive_order_v2` conserva la idempotencia: un pedido ya archivado devuelve `replay` antes de comprobar el saldo.
 7. **No bloquear, avisar.** Con confirmación explícita el archivado con saldo sigue siendo posible: hay pedidos cancelados con señal cobrada. La respuesta `pending_balance` incluye total, cobrado y pendiente.
 
+8. **Contrato de la ruta.** Desarchivar es `PATCH /api/orders/[id]/unarchive` (cambia un atributo del pedido, no crea un recurso). Archivar con saldo sin confirmar responde 409 `{code:"pending_balance", pending_balance:{total, collected, pending}}`; la confirmación se envía con `?confirm_pending_balance=true`, nunca por defecto.
+9. **Total sin definir: sin aviso.** Sin `total_amount` no hay importe contra el que comparar, por lo que `archive_order_v2` no avisa. Cerrado como aceptable en este diseño (revisable por N1).
+
 ## Orden de migración
 
 A (aditiva): `unarchive_order_v1`, `archive_order_v2` y el trigger de auditoría. Después, la aplicación que usa ambas RPC. Hasta entonces la aplicación vigente usa `archive_order` sin cambios. B (retirada de `archive_order`): change aparte, tras la ventana de compatibilidad y con su propia autorización.

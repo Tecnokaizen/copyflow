@@ -348,11 +348,10 @@ describe("E2A productive callers and workspace contracts", () => {
     }
   });
 
-  it("archive stays on archive_order without expected_version", () => {
+  it("archive uses archive_order_v2 (balance guard, ORD-03) without expected_version", () => {
     const source = read("app", "api", "orders", "[id]", "archive", "route.ts");
-    assert.match(source, /rpc\(\s*["']archive_order["']/);
+    assert.match(source, /rpc\(\s*["']archive_order_v2["']/);
     assert.equal(source.includes("expected_version"), false);
-    assert.equal(source.includes("_v2"), false);
   });
 
   it("workspace send/propagate version, stop on stale, keep draft", () => {
@@ -469,6 +468,7 @@ describe("E2B: v1 RPCs absent from all productive callers", () => {
         const isAllowed =
           rpcName.endsWith("_v2") ||
           rpcName === "archive_order" ||
+          rpcName === "unarchive_order_v1" ||
           rpcName.startsWith("kiosk_");
         assert.ok(
           isAllowed,
@@ -478,11 +478,10 @@ describe("E2B: v1 RPCs absent from all productive callers", () => {
     }
   });
 
-  it("archive_order has no expected_version parameter (no v2 variant)", () => {
-    // archive route must use archive_order (not archive_order_v2)
+  it("archive_order_v2 adds only the balance confirmation, never expected_version", () => {
+    // ORD-03: the v2 variant exists for the pending-balance guard, not for optimistic locking.
     const archiveRoute = read("app", "api", "orders", "[id]", "archive", "route.ts");
-    assert.match(archiveRoute, /rpc\(\s*["']archive_order["']/);
-    assert.equal(archiveRoute.includes("archive_order_v2"), false);
+    assert.match(archiveRoute, /rpc\(\s*["']archive_order_v2["']/);
     assert.equal(archiveRoute.includes("expected_version"), false);
   });
 

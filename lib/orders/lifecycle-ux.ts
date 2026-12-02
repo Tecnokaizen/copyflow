@@ -176,9 +176,82 @@ export class OrderStaleError extends Error {
   }
 }
 
-export function archiveOrderPath(orderId: string) {
-  return `/api/orders/${orderId}/archive`;
+export function archiveOrderPath(
+  orderId: string,
+  confirmPendingBalance = false
+) {
+  const base = `/api/orders/${orderId}/archive`;
+  return confirmPendingBalance ? `${base}?confirm_pending_balance=true` : base;
 }
+
+export function unarchiveOrderPath(orderId: string) {
+  return `/api/orders/${orderId}/unarchive`;
+}
+
+/** Only owner and admin can undo an archive (ORD-07); the RPC enforces it. */
+export function canShowUnarchiveAction(input: {
+  role: string | null | undefined;
+  canWrite: boolean;
+  archived_at?: string | null;
+}): boolean {
+  return (
+    input.canWrite === true &&
+    isOrderArchived(input) &&
+    (input.role === "owner" || input.role === "admin")
+  );
+}
+
+export type PendingBalance = {
+  total: number;
+  collected: number;
+  pending: number;
+};
+
+/** Reads the 409 `pending_balance` answer of the archive route (ORD-03). */
+export function pendingBalanceFromApiError(body: unknown): PendingBalance | null {
+  if (!body || typeof body !== "object") {
+    return null;
+  }
+  const { code, pending_balance: pending } = body as {
+    code?: unknown;
+    pending_balance?: unknown;
+  };
+  if (code !== "pending_balance" || !pending || typeof pending !== "object") {
+    return null;
+  }
+  const { total, collected, pending: owed } = pending as Record<string, unknown>;
+  if (
+    typeof total !== "number" ||
+    typeof collected !== "number" ||
+    typeof owed !== "number"
+  ) {
+    return null;
+  }
+  return { total, collected, pending: owed };
+}
+
+export function pendingBalanceConfirmCopy(balance: PendingBalance): ConfirmCopy {
+  const money = new Intl.NumberFormat("es-ES", {
+    style: "currency",
+    currency: "EUR",
+  });
+  return {
+    title: "Este pedido tiene saldo pendiente",
+    description: `Total ${money.format(balance.total)}, cobrado ${money.format(
+      balance.collected
+    )}, pendiente ${money.format(
+      balance.pending
+    )}. Puedes archivarlo igualmente o volver y revisar los cobros.`,
+    confirmLabel: "Archivar con saldo pendiente",
+  };
+}
+
+export const UNARCHIVE_CONFIRM_COPY: ConfirmCopy = {
+  title: "Desarchivar pedido",
+  description:
+    "El pedido volverá a las vistas operativas con su estado, cobros y justificantes. No cambia de estado.",
+  confirmLabel: "Desarchivar",
+};
 
 export function lifecycleUxErrorMessage(
   code: string | null | undefined,
