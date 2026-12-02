@@ -11,8 +11,10 @@
  *
  * Environment (all set by .github/workflows/orders-search-postgrest.yml):
  *   ORDERS_SEARCH_REST_URL    API gateway, e.g. http://127.0.0.1:54321
- *   ORDERS_SEARCH_ANON_KEY    anon key of the local stack
  *   ORDERS_SEARCH_JWT_SECRET  HS256 secret of the local stack
+ *   ORDERS_SEARCH_ANON_KEY    optional: anon key of the local stack. When absent it is
+ *                             derived from the secret (the local default anon key is the
+ *                             HS256 token of {iss: supabase-demo, role: anon, exp: 1983812996})
  *   LOCAL_DB_URL            postgres URL used to commit the fixtures
  *   ORDERS_SEARCH_REQUIRE=1   fail instead of skipping when any of them is missing
  *
@@ -29,15 +31,14 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { runGlobalSearch } from "@/lib/orders/global-search-query";
 
 const REST_URL = process.env.ORDERS_SEARCH_REST_URL;
-const ANON_KEY = process.env.ORDERS_SEARCH_ANON_KEY;
 const JWT_SECRET = process.env.ORDERS_SEARCH_JWT_SECRET;
 const DB_URL = process.env.LOCAL_DB_URL;
 const REQUIRED = process.env.ORDERS_SEARCH_REQUIRE === "1";
-const READY = Boolean(REST_URL && ANON_KEY && JWT_SECRET && DB_URL);
+const READY = Boolean(REST_URL && JWT_SECRET && DB_URL);
 
 if (!READY && REQUIRED) {
   throw new Error(
-    "ORDERS_SEARCH_REQUIRE=1 but ORDERS_SEARCH_REST_URL, ORDERS_SEARCH_ANON_KEY, ORDERS_SEARCH_JWT_SECRET or LOCAL_DB_URL is missing"
+    "ORDERS_SEARCH_REQUIRE=1 but ORDERS_SEARCH_REST_URL, ORDERS_SEARCH_JWT_SECRET or LOCAL_DB_URL is missing"
   );
 }
 
@@ -45,20 +46,25 @@ function base64url(input: Buffer | string): string {
   return Buffer.from(input).toString("base64url");
 }
 
-function signJwt(sub: string): string {
+function sign(claims: Record<string, unknown>): string {
   const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const payload = base64url(
-    JSON.stringify({
-      sub,
-      role: "authenticated",
-      aud: "authenticated",
-      iss: "supabase-demo",
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    })
-  );
+  const payload = base64url(JSON.stringify(claims));
   const signature = createHmac("sha256", JWT_SECRET as string).update(`${header}.${payload}`).digest("base64url");
   return `${header}.${payload}.${signature}`;
 }
+
+function signJwt(sub: string): string {
+  return sign({
+    sub,
+    role: "authenticated",
+    aud: "authenticated",
+    iss: "supabase-demo",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
+}
+
+/** The gateway's `apikey`: the stack's anon key, or the default one derived from the secret. */
+const ANON_KEY = process.env.ORDERS_SEARCH_ANON_KEY || (JWT_SECRET ? sign({ iss: "supabase-demo", role: "anon", exp: 1983812996 }) : "");
 
 function clientFor(userId: string): SupabaseClient {
   return createClient(REST_URL as string, ANON_KEY as string, {

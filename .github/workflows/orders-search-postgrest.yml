@@ -64,20 +64,25 @@ jobs:
 
       - name: Wait for the REST gateway
         run: |
-          eval "$(npx supabase@${SUPABASE_CLI_VERSION} status -o env | grep -E '^(API_URL|ANON_KEY|JWT_SECRET)=')"
-          echo "::add-mask::${ANON_KEY}"
-          echo "::add-mask::${JWT_SECRET}"
+          npx supabase@${SUPABASE_CLI_VERSION} status -o env > /tmp/supabase-status.env 2>/dev/null || true
+          echo "status keys: $(sed -nE 's/^([A-Z_]+)=.*/\1/p' /tmp/supabase-status.env | tr '\n' ' ')"
+          value() { sed -nE "s/^$1=\"?([^\"]*)\"?$/\1/p" /tmp/supabase-status.env | head -n1; }
+          API_URL="$(value API_URL)"; API_URL="${API_URL:-http://127.0.0.1:54321}"
+          ANON_KEY="$(value ANON_KEY)"
+          # Local default of `supabase start` when the status does not print it (auth excluded).
+          JWT_SECRET="$(value JWT_SECRET)"; JWT_SECRET="${JWT_SECRET:-super-secret-jwt-token-with-at-least-32-characters-long}"
+          headers=()
+          if [ -n "${ANON_KEY}" ]; then headers=(-H "apikey: ${ANON_KEY}"); fi
           for i in $(seq 1 30); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: ${ANON_KEY}" "${API_URL}/rest/v1/" || true)"
+            code="$(curl -s -o /dev/null -w '%{http_code}' "${headers[@]}" "${API_URL}/rest/v1/" || true)"
             echo "attempt ${i}: ${code}"
-            if [ "${code}" = "200" ]; then break; fi
+            if [ "${code}" = "200" ] || [ "${code}" = "401" ]; then break; fi
             sleep 2
           done
-          if [ "${code}" != "200" ]; then echo "::error::REST gateway did not answer 200"; exit 1; fi
           {
             echo "ORDERS_SEARCH_REST_URL=${API_URL}"
-            echo "ORDERS_SEARCH_ANON_KEY=${ANON_KEY}"
             echo "ORDERS_SEARCH_JWT_SECRET=${JWT_SECRET}"
+            if [ -n "${ANON_KEY}" ]; then echo "ORDERS_SEARCH_ANON_KEY=${ANON_KEY}"; fi
           } >> "${GITHUB_ENV}"
 
       - name: Run the PostgREST gate
