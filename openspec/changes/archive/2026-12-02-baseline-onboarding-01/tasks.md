@@ -13,4 +13,4 @@
 
 - [x] 3.1 Crear `docs/sdd-baseline/evidence/onboarding.md` con disponibilidad por requisito
 - [x] 3.2 `npm run spec:validate` en verde
-- [ ] 3.3 Archivar el change y reescribir el `Purpose` de la spec creada
+- [x] 3.3 Archivar el change y reescribir el `Purpose` de la spec creada
