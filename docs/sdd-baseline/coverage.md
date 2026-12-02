@@ -1,6 +1,6 @@
 # Cobertura SDD de las 17 capacidades
 
-Estado de `main` a 02/12/2026 tras la integración ordenada de SDD-035 (#198, #196, #195, #197, #200); las propuestas en PR abierta se indican aparte. Se actualiza en la misma PR que archiva cada baseline. Definiciones y niveles: `capabilities.md`. Preguntas abiertas: `open-questions.md`. Evidencias por requisito: `evidence/<capacidad>.md`.
+Estado de `main` a 02/12/2026 tras la integración ordenada de SDD-035 (#198, #196, #195, #197, #200, #199); las propuestas en PR abierta se indican aparte. Se actualiza en la misma PR que archiva cada baseline. Definiciones y niveles: `capabilities.md`. Preguntas abiertas: `open-questions.md`. Evidencias por requisito: `evidence/<capacidad>.md`.
 
 **Columnas.**
 - *Inventariada*: la capacidad está inventariada en la auditoría SDD inversa (`claude/auditoria-sdd-inverso-copyflow-2026-11-29`, módulos M01–M23). **No** significa que sus requisitos estén vinculados a código.
@@ -17,8 +17,8 @@ Estado de `main` a 02/12/2026 tras la integración ordenada de SDD-035 (#198, #1
 | 5 | `orders-core` | P0 | Sí (M08, M16) | Sí (`main`) | 6 | 5 PASS · 1 parcial (ORD-01) | App y BD | OQ-20, OQ-21 | Change `add-order-unarchive-and-balance-guard` (Carril C) |
 | 6 | `orders-finance` | P0 | Sí (M09) | Sí (`main`) | 4 | 4 PASS | App y BD | OQ-22 | Ídem |
 | 7 | `ops-release` | P0 | Sí (M22) | Sí (`main`) | 7 | 7 PASS en CI; backup real sin verificar | Interlock en app; runner no observable | OQ-31, OQ-33, OQ-37 | Decidir OQ-33 (suites fuera de CI) y OQ-37 (restauración real); changes propuestos en #203 |
-| 8 | `billing-plans` | P1 | Sí (M04, M05) | Sí (`main`) | 9 | 8 PASS · 1 parcial (BIL-03) | App y BD; modo Stripe sin confirmar | OQ-01, 02, 07, 08, 13…18 | Reconciliación Live de solo lectura hecha (OQ-13/14, en #203); Stripe Test pendiente de acceso de Ruben; changes de impagos (#199) |
-| 9 | `onboarding` | P1 | Sí (M03) | Sí (`main`) | 4 | 4 PASS | App y BD | OQ-05 | Change `add-abandoned-checkout-expiry` (#199) |
+| 8 | `billing-plans` | P1 | Sí (M04, M05) | Sí (`main`) | 9 | 8 PASS · 1 parcial (BIL-03) | App y BD; modo Stripe sin confirmar | OQ-01, 02, 07, 08, 13…18 | Reconciliación Live de solo lectura hecha (OQ-13/14, en #203); Stripe Test pendiente de acceso de Ruben; changes de impagos propuestos en `main` (#199, sin implementar) |
+| 9 | `onboarding` | P1 | Sí (M03) | Sí (`main`) | 4 | 4 PASS | App y BD | OQ-05 | Change `add-abandoned-checkout-expiry` propuesto en `main` (#199, sin implementar) |
 | 10 | `files-storage` | P1 | Sí (M11) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | OQ-06 | Fusionar #202 |
 | 11 | `quotes` | P1 | Sí (M12) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | — | Fusionar #202 |
 | 12 | `clients` | P1 | Sí (M13) | No en `main` (propuesta en #202) | 5 propuestos | Sin registrar hasta fusionar | — | — | Fusionar #202 |
