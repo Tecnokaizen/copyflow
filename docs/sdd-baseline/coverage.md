@@ -25,7 +25,7 @@ Estado de `main` a 02/12/2026 tras SDD-036: baseline inicial transversal complet
 | 14 | `orders-collaboration` | P2 | Sí | 6 | 6 PASS | App y BD | — | Por demanda |
 | 15 | `catalogs-settings` | P2 | Sí | 6 | 6 PASS (CAT-06 con una suite SQL fuera de CI, OQ-33) | App y BD | OQ-33 | Por demanda |
 | 16 | `kiosk` | P2 | Sí | 6 | 6 PASS | App y BD; canal activo solo en la organización `demo` (OQ-35) | OQ-35 | Sin cambios; finalidad identificada, no se modifica |
-| 17 | `activity-audit` | P2 | Sí | 5 | 4 PASS · 1 no ejecutada (ACT-01) | App y BD | OQ-36 | Change `add-activity-log-direct-write-denial-test` |
+| 17 | `activity-audit` | P2 | Sí | 5 | 4 PASS · 1 no ejecutada (ACT-01) | App y BD | OQ-36 | Change `add-activity-log-write-denial-test` |
 
 **Resumen.** 17 de 17 capacidades con spec vigente en `main` · 101 requisitos: 93 PASS, 6 parciales y 2 no ejecutadas (TEN-06, ACT-01) · las 17 están en *Parcial*; ninguna en *Completa*.
 
