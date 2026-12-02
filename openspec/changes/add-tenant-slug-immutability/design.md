@@ -18,6 +18,9 @@ Las referencias ya asignadas se guardan como texto y no cambian.
 5. **Sin ruta ni pantalla.** El procedimiento no se expone en `app/api/**`. Se invoca desde el SQL editor o un script de operador con service role. Cada uso en Production es una operación sensible que requiere autorización expresa de Ruben.
 6. **Efectos de un renombrado, a verificar antes de cada uso.** El host anterior deja de resolver y no hay redirección; las invitaciones y URLs de Kiosk ya enviadas dejan de funcionar; las referencias nuevas usan el prefijo nuevo y las antiguas conservan el suyo. El procedimiento no intenta compensar nada de eso.
 
+7. **Número de suite.** `phase77_…`: `phase72`–`phase76` ya están asignados a otros changes abiertos (registro de actividad, desarchivado, expiración de checkouts, idempotencia).
+8. **Qué no rompe, verificado.** Búsqueda del 02/12/2026 de `UPDATE … tenants … slug`, `set slug =` y `.update({… slug …})` en `app/`, `lib/`, `scripts/`, `supabase/` (migraciones, seeds y suites), `e2e/`, `infra/`, `ci/` y `docs/`: sin resultados. Las altas (`create_organization`) hacen `INSERT`, no `UPDATE`, y el trigger es `BEFORE UPDATE OF slug`: no las afecta.
+
 ## Orden de migración
 
 Una migración aditiva (tabla, función del procedimiento, función de trigger y triggers). No hay fase de retirada. Rollback: `DROP TRIGGER`, `DROP FUNCTION` y `DROP TABLE` (conservar la tabla si ya contiene filas).
@@ -25,5 +28,5 @@ Una migración aditiva (tabla, función del procedimiento, función de trigger y
 ## Riesgos y preguntas abiertas
 
 - Aplicar en Production exige autorización independiente, backup B1.3 verificado (<2 h) y verificación posterior (patrón SDD-027).
-- Si algún script de operador existente actualiza `tenants.slug`, dejará de funcionar: confirmar por búsqueda en `scripts/`, `supabase/seeds/` y `docs/` antes de aplicar.
+- Si algún script de operador **externo al repositorio** actualiza `tenants.slug`, dejará de funcionar: en el repositorio no hay ninguno (decisión 8); confirmar con el operador antes de aplicar.
 - Decisión del arquitecto: confirmar que cerrar también `service_role` y el propietario de la base de datos es lo deseado (recomendado, por la trazabilidad exigida).
