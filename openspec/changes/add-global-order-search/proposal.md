@@ -6,8 +6,8 @@ Para encontrar un pedido hoy hay que ir a «Todos los pedidos», cambiar a la vi
 
 - Botón permanente «Buscar» en la cabecera compartida (`AppNav`) de todas las pantallas internas, visible para los roles que pueden leer pedidos (hoy los cinco roles de membresía).
 - Diálogo de búsqueda sobre la pantalla actual, con atajo Ctrl+K / Cmd+K (no hay conflicto con atajos actuales: verificado en el código y en TipTap).
-- Ruta de solo lectura `GET /api/orders/search?q=` que busca por referencia, título, cliente (nombre, empresa, contacto), teléfono (sin separadores) y email, en pedidos activos y archivados y con clientes activos o dados de baja.
-- Máximo 20 resultados, sin truncar clientes candidatos: dos lecturas de pedidos (prioridad por referencia/número y búsqueda general) y un `has_more` verdadero exactamente cuando hay más de 20 coincidencias.
+- Ruta de solo lectura `GET /api/orders/search?q=` que busca por referencia, título, cliente (nombre, empresa, contacto), teléfono (sin separadores ni prefijo internacional) y email, en pedidos activos y archivados y con clientes activos o dados de baja.
+- Máximo 20 resultados, sin truncar clientes candidatos: dos lecturas de pedidos (prioridad por referencia/número y búsqueda general) y un `has_more` exacto: verdadero si y solo si hay más de 20 pedidos distintos entre las dos lecturas, aunque una coincidencia prioritaria no aparezca en la búsqueda general.
 - Reutiliza el normalizador y el escape de `lib/orders/list-search.ts` y la sesión de usuario con RLS; sin `service_role`, sin migración, sin cambios de RLS ni de contratos existentes. `GET /api/orders` y su parámetro `q` no cambian.
 - Al elegir un resultado se abre la ficha existente `/orders/{id}`.
 - Pruebas: unitarias (normalización, orden, fusión y `has_more`), de ruta (guardas, tenant de sesión, límites), suite SQL de aislamiento entre tenants (incluido un usuario miembro de dos tenants) y E2E en Staging con un control negativo sobre otro tenant.
@@ -38,10 +38,10 @@ Para encontrar un pedido hoy hay que ir a «Todos los pedidos», cambiar a la vi
 ## Criterios de aceptación
 
 1. Desde cualquier pantalla interna con cabecera, el botón y Ctrl+K / Cmd+K abren el diálogo y la URL no cambia.
-2. Buscar `SUR4-0217`, `0217` o `217` en el tenant SUR4 devuelve ese pedido en primera posición, aunque haya más de 20 coincidencias por título.
-3. Un teléfono escrito con o sin espacios, guiones o prefijo encuentra los pedidos de ese cliente; un email parcial también; un cliente dado de baja también.
+2. Buscar `SUR4-0217`, `0217`, `217` o `000217` en el tenant SUR4 devuelve ese pedido en primera posición, aunque haya más de 20 coincidencias por título.
+3. Un teléfono escrito con o sin espacios, guiones, puntos, paréntesis o prefijo internacional (`+34`, `0034`) encuentra los pedidos de ese cliente; un email parcial también; un cliente dado de baja también.
 4. Un pedido archivado aparece y se identifica como archivado.
 5. Cada resultado muestra número, título, cliente, estado, tienda y fecha de entrega, y no expone teléfono ni email; elegirlo abre su ficha.
 6. Con una referencia o un teléfono que solo existen en otro tenant no hay resultados, tampoco para un usuario miembro de ambos tenants (E2E y suite SQL).
-7. Sin sesión: 401; sin membresía activa: 403; consulta de 1 carácter: 400; nunca más de 20 resultados; `has_more` falso con exactamente 20 coincidencias.
+7. Sin sesión: 401; sin membresía activa: 403; consulta de 1 carácter: 400; nunca más de 20 resultados; `has_more` falso con 0 o 20 coincidencias y verdadero con 21.
 8. Carga, error con reintento y «sin resultados» se distinguen; todo se opera con teclado y el diálogo cabe en un móvil de 360 px.

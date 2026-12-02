@@ -1,12 +1,27 @@
 ## ADDED Requirements
 
 ### Requirement: ORD-09 Búsqueda global de pedidos
-Gestcopy SHALL let an active member allowed to read orders search all orders of the tenant, active and archived, by reference, title, client name, company or contact, client phone and client email, including clients that were deactivated, and SHALL return for each result its reference, title, client name, status, store, due date and whether it is archived. Phone matching MUST ignore spaces, dashes, dots, brackets and a leading plus sign, and typed text MUST be treated as literal text.
+Gestcopy SHALL let an active member allowed to read orders search all orders of the tenant, active and archived, by reference, title, client name, company, contact, phone and email, including deactivated clients, and SHALL return for each result its reference, title, client name, status, store, due date and archived flag. Phone matching MUST ignore separators, a leading plus sign and an international prefix (plus or 00 and a 1 to 3 digit country code), and typed text MUST be literal.
 
 #### Scenario: Teléfono con separadores
 - **GIVEN** an order whose client phone is stored as `600 12 34 56`
 - **WHEN** a member searches for `600-123-456`
 - **THEN** the order is returned with its reference, title, client name, status, store and due date
+
+#### Scenario: Prefijo internacional en la consulta
+- **GIVEN** an order whose client phone is stored as `600 12 34 56`
+- **WHEN** a member searches for `+34 600 12 34 56`
+- **THEN** the order is returned
+
+#### Scenario: Prefijo internacional guardado
+- **GIVEN** an order whose client phone is stored as `+34 600-123-456`
+- **WHEN** a member searches for `600 12 34 56`
+- **THEN** the order is returned
+
+#### Scenario: Prefijo con 00 y separadores
+- **GIVEN** orders whose client phone is stored as `+34600123456` and as `0034 600.12.34.56`
+- **WHEN** a member searches for `(0034) 600 12 34 56`
+- **THEN** both orders are returned
 
 #### Scenario: Pedido archivado
 - **GIVEN** an archived order titled `Cartelería feria`
@@ -27,7 +42,7 @@ Gestcopy SHALL let an active member allowed to read orders search all orders of 
 - **THEN** the text is matched literally, the search does not fail and no unrelated order is returned
 
 ### Requirement: ORD-10 Prioridad del número de pedido
-Gestcopy SHALL read the orders whose reference equals the query, ignoring letter case, and, when the query is only digits, the orders whose reference number equals it ignoring leading zeros, in a read of their own before the general search, and SHALL list them first, the equal reference before the equal number. Those orders MUST be returned even when other matches exceed the result limit and MUST NOT appear twice.
+Gestcopy SHALL read, in a read of its own before the general search, the orders whose reference equals the query ignoring letter case and, when the query is only digits, the orders whose reference number equals it ignoring leading zeros on either side, and SHALL list them first, the equal reference before the equal number. Those orders MUST be returned even when other matches exceed the result limit or are not found by the general search, and MUST NOT appear twice.
 
 #### Scenario: Referencia exacta
 - **GIVEN** an order `SUR4-0217` and other orders whose title contains `0217`
@@ -37,6 +52,25 @@ Gestcopy SHALL read the orders whose reference equals the query, ignoring letter
 #### Scenario: Solo el número
 - **WHEN** a member searches for `217`
 - **THEN** `SUR4-0217` is listed before orders that only match by title or client
+
+#### Scenario: Ceros de más
+- **WHEN** a member searches for `000217`
+- **THEN** `SUR4-0217` is returned although its reference does not contain the typed text
+
+#### Scenario: Número abreviado con competidoras
+- **GIVEN** more than 20 orders whose title contains `217` and the order `SUR4-0217`
+- **WHEN** a member searches for `217`
+- **THEN** `SUR4-0217` is the first result and the answer states that there are more
+
+#### Scenario: Prioritaria fuera de la general
+- **GIVEN** more than 20 orders whose title contains `000217` and the order `SUR4-0217`
+- **WHEN** a member searches for `000217`
+- **THEN** `SUR4-0217` is the first of the 20 results and the answer states that there are more
+
+#### Scenario: Saturación de la lectura prioritaria
+- **GIVEN** more than 20 orders whose reference number equals the typed number under different prefixes, and an order whose reference is exactly the typed number
+- **WHEN** a member searches for that number
+- **THEN** 20 orders are returned with the order whose reference equals the query first, and the answer states that there are more
 
 #### Scenario: Exacta con muchas coincidencias
 - **GIVEN** more than 20 orders whose title contains the query and one order whose reference equals it
@@ -79,21 +113,36 @@ Gestcopy SHALL take the tenant of a search from the server session, never from t
 - **THEN** the result contains the client name but neither the phone nor the email
 
 ### Requirement: ORD-12 Búsqueda acotada
-Gestcopy SHALL answer a search only for a query of 2 to 80 characters after trimming, SHALL return at most 20 orders per request without pagination, SHALL set a flag that is true exactly when more than 20 orders match, and MUST reject a shorter query with HTTP 400. The interface SHALL wait for a pause in typing before searching and SHALL discard the answer of a superseded query.
+Gestcopy SHALL answer a search only for a query of 2 to 80 characters after trimming, MUST reject a shorter query with HTTP 400, SHALL return at most 20 orders per request without pagination and SHALL flag that more exist if and only if more than 20 distinct orders match, counting the orders of every read once. The flag MUST NOT depend on how any single read is limited. The interface SHALL wait for a pause in typing before searching and SHALL discard the answer of a superseded query.
 
 #### Scenario: Consulta corta
 - **WHEN** the search is called with a one-character query
 - **THEN** it is rejected with HTTP 400 and no query reaches the database
+
+#### Scenario: Cero coincidencias
+- **GIVEN** no order matches the query
+- **WHEN** a member searches
+- **THEN** no order is returned and the answer states that there are no more
+
+#### Scenario: Justo veinte coincidencias
+- **GIVEN** exactly 20 orders that match the query
+- **WHEN** a member searches
+- **THEN** 20 orders are returned and the answer states that there are no more
+
+#### Scenario: Justo veintiuna coincidencias
+- **GIVEN** exactly 21 orders that match the query
+- **WHEN** a member searches
+- **THEN** 20 orders are returned and the answer states that there are more
 
 #### Scenario: Muchas coincidencias
 - **GIVEN** 30 orders that match the query
 - **WHEN** a member searches
 - **THEN** 20 orders are returned and the answer states that there are more
 
-#### Scenario: Justo veinte coincidencias
-- **GIVEN** exactly 20 orders that match the query
+#### Scenario: Unión de lecturas
+- **GIVEN** 15 orders found only by the priority read and 10 different orders found only by the general search, so that neither read reaches its own limit
 - **WHEN** a member searches
-- **THEN** 20 orders are returned and the answer states that there are no more
+- **THEN** 20 orders are returned, the 15 priority orders first, and the answer states that there are more
 
 #### Scenario: Consulta larga
 - **WHEN** the query has more than 80 characters
