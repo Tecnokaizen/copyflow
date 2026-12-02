@@ -13,13 +13,13 @@
 
 - [ ] 3.1 Rellenar y limpiar `past_due_since` en la sincronización del webhook
 - [ ] 3.2 Puerta de acceso restringido junto a la del tenant inactivo, tras una bandera desactivada por defecto
-- [ ] 3.3 Función de reconciliación de solo lectura y su informe
+- [x] 3.3 Función de reconciliación de solo lectura y su informe (`lib/billing/reconciliation.ts`, pura; el origen de datos —conector de Stripe de lectura o API— se conecta aparte)
 
 ## 4. Pruebas (una por escenario)
 
 - [ ] 4.1 `supabase/tests/phase74_billing_past_due_grace.sql`: primer fallo registra `past_due_since`; otro fallo no lo cambia (BIL-10)
 - [ ] 4.2 Misma suite: cortesía agotada restringe; `invoice.paid` recupera y limpia (BIL-11)
-- [ ] 4.3 `lib/billing/reconciliation.test.ts`: estado distinto y suscripción solo en Stripe se informan sin escribir (BIL-12)
+- [x] 4.3 `lib/billing/reconciliation.test.ts`: estado distinto y suscripción solo en Stripe se informan sin escribir (BIL-12)
 - [ ] 4.4 Añadir la suite al job Database de `release-gate.yml` y comprobar `ci/release-gate/db-suite-coverage.test.ts`
 
 ## 5. Cierre
