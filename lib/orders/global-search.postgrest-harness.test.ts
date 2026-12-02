@@ -277,7 +277,7 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
     });
   });
 
-  describe("ORD-11 · phone numbers", () => {
+  describe("ORD-09 · phone numbers", () => {
     it("the national number finds every spelling stored for it", async () => {
       const outcome = await search(u.a, t.a, "600123456");
       const found = new Set(titles(outcome));
@@ -331,7 +331,7 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
     });
   });
 
-  describe("ORD-13 · tenant isolation", () => {
+  describe("ORD-11 · tenant isolation", () => {
     it("a multi-tenant member only gets the session tenant", async () => {
       const inA = await search(u.ab, t.a, "Ana");
       const inB = await search(u.ab, t.b, "Ana");
@@ -374,7 +374,7 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
     });
   });
 
-  describe("ORD-14 · performance of the reads on the real schema", () => {
+  describe("performance of the reads on the real schema (smoke bound)", () => {
     it("a search over the fixtures answers well under the p95 target", async () => {
       const samples: number[] = [];
       for (const text of ["Trabajo", "217", `Ana Folio ${tag}`, "+34 600 123 456", `qwxb${run}`]) {
