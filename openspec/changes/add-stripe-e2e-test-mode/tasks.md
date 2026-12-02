@@ -1,8 +1,8 @@
 ## 1. Sin acceso al sandbox
 
 - [x] 1.1 `e2e/staging/stripe-guard.ts` y su test: rechaza claves Live, destinos Production y tenants no sintéticos (BIL-16)
-- [ ] 1.2 Escenarios 3 a 7 de la matriz con tenants sintéticos y eventos firmados localmente
-- [ ] 1.3 Test funcional del rechazo de un miembro no owner en Checkout y portal (cierra la verificación parcial de BIL-03)
+- [ ] 1.2 Escenarios 3 a 7 de la matriz con tenants sintéticos y eventos firmados localmente (versión local de rutas hecha en `lib/billing/stripe-e2e-local.test.ts`; falta la ejecución contra Staging con el tenant `e2e`)
+- [x] 1.3 Test funcional del rechazo de un miembro no owner en Checkout y portal (cierra la verificación parcial de BIL-03)
 - [ ] 1.4 Escenarios 11, 12, 14 y 16 (impagos sin sandbox) cuando exista la implementación de `add-subscription-dunning-and-recovery`
 
 ## 2. Con el sandbox separado de Live (D-13 aprobado)
