@@ -1,5 +1,6 @@
 export const EXPIRE_CHECKOUTS_LIMIT = 200;
-export const PENDING_BILLING_THRESHOLD_DAYS = 7;
+/** Retention of abandoned pending_billing tenants (D-12, SDD-038): 30 days, no automatic deletion. */
+export const PENDING_BILLING_THRESHOLD_DAYS = 30;
 
 type RpcResult = { data: unknown; error: { message: string } | null };
 

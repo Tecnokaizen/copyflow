@@ -9,7 +9,7 @@
 
 create or replace function public.expire_abandoned_checkout_attempts_v1(
   p_limit integer default 200,
-  p_pending_days integer default 7
+  p_pending_days integer default 30
 )
   returns jsonb
   language plpgsql
@@ -18,7 +18,7 @@ create or replace function public.expire_abandoned_checkout_attempts_v1(
 as $function$
 declare
   v_limit integer := least(greatest(coalesce(p_limit, 200), 1), 1000);
-  v_days integer := least(greatest(coalesce(p_pending_days, 7), 1), 365);
+  v_days integer := least(greatest(coalesce(p_pending_days, 30), 1), 365);
   v_expiry_grace interval := interval '2 minutes';
   v_expired integer := 0;
   v_pending integer := 0;

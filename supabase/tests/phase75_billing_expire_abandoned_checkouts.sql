@@ -33,8 +33,8 @@ begin
 
   insert into public.tenants (id, name, slug, active, provisioning_state, created_at)
   values
-    (v_t_pending_old, 'Phase75 pending old', 'phase75-pending-old', false, 'pending_billing', now() - interval '30 days'),
-    (v_t_pending_new, 'Phase75 pending new', 'phase75-pending-new', false, 'pending_billing', now() - interval '1 day');
+    (v_t_pending_old, 'Phase75 pending old', 'phase75-pending-old', false, 'pending_billing', now() - interval '31 days'),
+    (v_t_pending_new, 'Phase75 pending new', 'phase75-pending-new', false, 'pending_billing', now() - interval '10 days');
 
   insert into public.billing_checkout_attempts (
     id, tenant_id, provider, provider_session_id, status, plan_code,
@@ -56,7 +56,7 @@ begin
   from public.billing_checkout_attempts where status in ('open', 'creating');
 
   -- ONB-05: an abandoned attempt expires; the others stay as they were.
-  v_result := public.expire_abandoned_checkout_attempts_v1(1000, 7);
+  v_result := public.expire_abandoned_checkout_attempts_v1(1000, 30);
 
   select status into v_status from public.billing_checkout_attempts where id = v_a_old;
   if v_status <> 'expired' then
@@ -101,7 +101,7 @@ begin
   end if;
 
   -- Idempotent: a second run expires nothing more.
-  v_result := public.expire_abandoned_checkout_attempts_v1(1000, 7);
+  v_result := public.expire_abandoned_checkout_attempts_v1(1000, 30);
   if (v_result ->> 'expired')::integer <> 0 then
     raise exception 'phase75: second run must expire nothing, got %', v_result;
   end if;
@@ -116,6 +116,14 @@ begin
       and provisioning_state = 'pending_billing' and active = false
   ) then
     raise exception 'phase75: the report must not modify the pending tenant';
+  end if;
+  -- ONB-06 (D-12): a tenant inside the 30-day retention is not counted.
+  if (public.expire_abandoned_checkout_attempts_v1(1000, 9) ->> 'pending_billing_over_threshold')::integer
+     < (v_result ->> 'pending_billing_over_threshold')::integer + 1 then
+    raise exception 'phase75: the 10-day pending tenant must only count below a 10-day threshold';
+  end if;
+  if (public.expire_abandoned_checkout_attempts_v1(1000) ->> 'pending_threshold_days')::integer <> 30 then
+    raise exception 'phase75: default retention must be 30 days';
   end if;
   v_result := public.expire_abandoned_checkout_attempts_v1(1000, 365);
   select count(*) into v_before from public.tenants where id in (v_t_pending_old, v_t_pending_new);

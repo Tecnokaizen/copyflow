@@ -12,7 +12,7 @@ function makeDeps(overrides: Partial<ExpireCheckoutsDeps> = {}) {
   const deps: ExpireCheckoutsDeps = {
     rpc: async (fn, args) => {
       calls.push({ fn, args });
-      return { data: { expired: 3, pending_threshold_days: 7, pending_billing_over_threshold: 1 }, error: null };
+      return { data: { expired: 3, pending_threshold_days: 30, pending_billing_over_threshold: 1 }, error: null };
     },
     log: () => {},
     ...overrides,
@@ -26,12 +26,12 @@ describe("expire-checkouts job (ONB-05, ONB-06)", () => {
     const response = await runExpireCheckouts(deps);
     assert.equal(response.status, 200);
     assert.deepEqual(calls, [
-      { fn: "expire_abandoned_checkout_attempts_v1", args: { p_limit: 200, p_pending_days: 7 } },
+      { fn: "expire_abandoned_checkout_attempts_v1", args: { p_limit: 200, p_pending_days: 30 } },
     ]);
     assert.deepEqual(response.body, {
       ok: true,
       expired: 3,
-      pending_threshold_days: 7,
+      pending_threshold_days: 30,
       pending_billing_over_threshold: 1,
     });
   });
