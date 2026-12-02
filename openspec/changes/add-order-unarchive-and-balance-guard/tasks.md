@@ -1,8 +1,8 @@
 ## 1. Migración (requiere autorización independiente para Production)
 
-- [ ] 1.1 Crear `supabase/migrations/20261202xxxxxx_order_unarchive_balance_guard_v1.sql`: `unarchive_order_v1` y `archive_order_v2`, con `search_path` vacío y `EXECUTE` solo para roles de cliente
-- [ ] 1.2 Crear `supabase/rollbacks/20261202xxxxxx_order_unarchive_balance_guard_v1.rollback.sql` (`DROP FUNCTION` de ambas)
-- [ ] 1.3 Registrar el desarchivado en `activity_log` (mismo patrón que `tg_activity_log_order_archived`)
+- [ ] 1.1 Crear `supabase/migrations/20261202xxxxxx_order_unarchive_balance_guard_v1.sql`: `unarchive_order_v1`, `archive_order_v2` y el trigger `tg_activity_log_order_unarchived`, con `search_path` vacío y `EXECUTE` solo para roles de cliente
+- [ ] 1.2 Crear `supabase/rollbacks/20261202xxxxxx_order_unarchive_balance_guard_v1.rollback.sql` (`DROP TRIGGER` y `DROP FUNCTION` de los objetos nuevos)
+- [ ] 1.3 Comprobar que el desarchivado registra `order.unarchived` en `activity_log` (mismo patrón que `tg_activity_log_order_archived`)
 
 ## 2. Aplicación
 
@@ -14,7 +14,8 @@
 
 - [ ] 3.1 `supabase/tests/phase73_order_unarchive_balance_guard.sql`: archivar con saldo sin confirmar → `pending_balance` y sin cambios (ORD-03)
 - [ ] 3.2 Misma suite: archivar con saldo confirmado → archivado; sin saldo → archivado sin confirmación (ORD-03)
-- [ ] 3.3 Misma suite: desarchivar como manager → editable de nuevo; como staff → 42501; repetir → replay (ORD-07)
+- [ ] 3.3 Misma suite: desarchivar como admin → editable de nuevo; como manager o staff → 42501; repetir → replay (ORD-07)
+- [ ] 3.3b Misma suite: con cobros y justificante, el desarchivado conserva referencia, estado, cobros, justificantes y actividad previa (ORD-07)
 - [ ] 3.4 Pruebas de la ruta y de `executeArchiveOrder` en `lib/orders/archive-api.test.ts`
 - [ ] 3.5 Añadir la suite al job Database de `release-gate.yml` y comprobar `ci/release-gate/db-suite-coverage.test.ts`
 

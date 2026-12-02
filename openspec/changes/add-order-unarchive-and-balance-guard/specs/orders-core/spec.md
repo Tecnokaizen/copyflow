@@ -26,16 +26,20 @@ Gestcopy SHALL archive an order only when its status is closed or cancelled, MUS
 ## ADDED Requirements
 
 ### Requirement: ORD-07 Desarchivado controlado
-Gestcopy SHALL let only an owner, admin or manager unarchive an order through a controlled RPC that takes the tenant from the caller, SHALL treat unarchiving an order that is not archived as an idempotent replay, and MUST record the unarchive in the activity log.
+Gestcopy SHALL let only an owner or admin unarchive an order through a controlled RPC that takes the tenant from the caller, SHALL treat unarchiving an order that is not archived as an idempotent replay, and MUST record the unarchive in the activity log. Unarchiving MUST NOT change the reference, the status, the payments, the receipts or the earlier activity of the order.
 
-#### Scenario: Desarchivado por un manager
-- **WHEN** a manager unarchives an archived order
+#### Scenario: Desarchivado por un admin
+- **WHEN** an admin unarchives an archived order
 - **THEN** `archived_at` is cleared, the order is editable again and the action is logged
 
+#### Scenario: Historial preservado
+- **WHEN** an archived order with payments and a receipt is unarchived
+- **THEN** its reference, status, payments, receipt files and earlier activity are unchanged
+
 #### Scenario: Rol sin permiso
-- **WHEN** a staff member unarchives an archived order
+- **WHEN** a manager or staff member unarchives an archived order
 - **THEN** the request is rejected with SQLSTATE 42501 and the order stays archived
 
 #### Scenario: Desarchivado repetido
-- **WHEN** a manager unarchives an order that is not archived
+- **WHEN** an admin unarchives an order that is not archived
 - **THEN** the request succeeds with `replay` true and nothing changes
