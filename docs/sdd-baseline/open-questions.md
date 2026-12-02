@@ -12,6 +12,9 @@ Un comportamiento observado sospechoso no es requisito: se registra aquí y la b
 | OQ-04 | `billing-plans`, `files-storage` | Cuota de almacenamiento explícita: la auditoría indicaba que la cuota desaparecía al cancelar (`add-explicit-storage-quota`). Reconfirmar | N2 | Ídem |
 | OQ-05 | `onboarding` | Limpieza de checkouts abandonados. Reconfirmar si sigue pendiente | N2 | Ídem |
 | OQ-06 | `files-storage` | Comportamiento «fail-open» señalado en la baseline mínima de `files-storage` (FIL-01/02): decidir si es intencionado antes de convertirlo en requisito | Por clasificar | Plan de implantación SDD, §7 |
+| OQ-20 | `orders-core` | No existe desarchivado de pedidos ni aviso de saldo pendiente al archivar: `archive_order` solo comprueba estado terminal y rol (verificado en Production el 02/12/2026). Candidato: change `add-order-unarchive-and-balance-guard` | N1 | Auditoría 13/10 (FN-1) · SDD inverso (R-02) |
+| OQ-21 | `orders-core` | El alta (`POST /api/orders`) no es idempotente: un reintento tras un fallo de red puede crear un pedido duplicado | N1 | Auditoría 13/10 (FN-3) · SDD inverso (R-03) |
+| OQ-22 | `orders-finance` | Un justificante solo puede enlazarlo el usuario que lo subió (`uploaded_by = auth.uid()` en el trigger de cobros): un manager no puede registrar un cobro con justificante subido por otro. Confirmar si es intencionado | N2 | SDD inverso (BR-18) |
 | OQ-07 | `billing-plans` | Ledger de IA (BR-32): sin capacidad propia hasta decidir `ai-voice-orders` | N2 | Plan de implantación SDD, §7 |
 | OQ-08 | `billing-plans` | Stripe Live diferido (cuenta definitiva pendiente). Disponibilidad «Desactivado» hasta una autorización sensible independiente | N2 | Decisión previa |
 
