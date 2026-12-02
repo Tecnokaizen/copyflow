@@ -1,0 +1,40 @@
+schema: spec-driven
+
+context: |
+  Producto: Gestcopy (SaaS multi-tenant para copisterías). Repositorio: Copyflow. Usar «Gestcopy» en las specs; «Copyflow» solo al nombrar el repositorio.
+  Arquitectura inmutable: 1 core de código, 1 deployment Production (Vercel), 1 proyecto Supabase, N tenants. Nunca un despliegue, base de datos o rama por cliente.
+  Staging y Preview son entornos de verificación, no variantes del producto. Principios: docs/constitution.md.
+  Stack: Next.js App Router, Supabase (Postgres 17, RLS, RPC, triggers), Stripe, Cloudflare R2, Resend, Vercel.
+  La lógica de negocio vive sobre todo en PostgreSQL: toda regla debe poder anclarse a una función, política, migración o ruta, no solo a la UI.
+  Invariantes: el tenant se deriva del host en servidor y nunca del cliente; RLS en toda tabla; sin secretos en el repositorio.
+  Language: es. Artefactos en español; las cabeceras estructurales de OpenSpec, SHALL/MUST y WHEN/THEN en inglés (el validador los busca).
+  Vigente es solo lo archivado en openspec/specs/ en main. Archivar no implica despliegue: la disponibilidad se registra en docs/sdd-baseline/evidence/<capacidad>.md.
+  Lo observado vive en docs/sdd-baseline/. Convención del proyecto: no poner evidencias ni estados dentro de las specs.
+  Índice de capacidades, niveles de aprobación (N0/N1/N2) y clases de merge: docs/sdd-baseline/capabilities.md.
+
+rules:
+  proposal:
+    - Incluir ## Why (50–1000 caracteres) y ## What Changes.
+    - Indicar capacidades, prioridad (P0/P1/P2), nivel de aprobación (N0/N1/N2) e IDs de requisito afectados.
+    - Marcar como decisión N2 todo cambio de precios, planes, derechos, acceso por suscripción, retención de datos o comportamiento visible a clientes finales.
+    - Si hay migración, indicar orden expand/contract y qué ocurre si falla (rollback o «sin rollback por diseño»). La migración en Production requiere autorización independiente.
+    - "Un comportamiento observado sospechoso no es requisito: registrarlo en docs/sdd-baseline/open-questions.md."
+  specs:
+    - Un requisito = una regla verificable; SHALL o MUST en el cuerpo y ≤ 500 caracteres; ID con prefijo de capacidad (p. ej. ORD-03).
+    - Cada requisito con al menos un escenario con pasos WHEN/GIVEN y THEN.
+    - Máximo 10 deltas por change.
+    - Si el change crea una capacidad nueva, escribir un Purpose real (≥ 50 caracteres) y retirar el texto provisional que genera el archivo.
+  design:
+    - Anclar cada decisión a la capa que la garantiza (BD, API o UI) nombrando función, política o ruta; sin números de línea.
+    - "Cambios de esquema: migración A (aditiva) → código → migración B (retirada)."
+  tasks:
+    - Una tarea de prueba por escenario y una tarea final que actualice la matriz de evidencias, incluida la columna de disponibilidad.
+    - Separar las tareas de migración de las de aplicación; las que tocan Production requieren autorización independiente.
+
+operations:
+  apply:
+    guidance:
+      - Cada commit referencia el ID de requisito. Ejecutar las suites afectadas y registrar el resultado en la matriz.
+  archive:
+    guidance:
+      - Archivar solo con tasks.md completo y matriz actualizada en la misma PR. Revisar el Purpose de la spec creada.

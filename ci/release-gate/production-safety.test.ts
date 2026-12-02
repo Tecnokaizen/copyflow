@@ -1,24 +1,43 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  OPENSPEC_SKILL_LINKS,
   PROTECTED_PROJECT_REFS,
   STAGING_E2E_WORKFLOW,
+  type TrackedEntry,
   checkTrackedFile,
+  checkTrackedSymlinks,
   checkWorkflow,
+  isContentScanned,
 } from "./production-safety";
 
 const root = path.join(import.meta.dirname, "../..");
 // The guard itself must name the refs it protects.
 const REF_ALLOWLIST = new Set(["ci/release-gate/production-safety.ts"]);
-const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|zip|gz)$/i;
 
 function trackedFiles(): string[] {
   return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter(Boolean);
+}
+
+/** Every tracked path with its git mode; symlinks carry their link text. */
+function trackedEntries(): TrackedEntry[] {
+  return execFileSync("git", ["ls-files", "-s", "-z"], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [meta, file] = line.split("\t");
+      const [mode, hash] = meta.split(" ");
+      const entry: TrackedEntry = { path: file, mode };
+      if (mode === "120000") {
+        entry.target = execFileSync("git", ["cat-file", "blob", hash], { cwd: root, encoding: "utf8" });
+      }
+      return entry;
+    });
 }
 
 const SAFE_WORKFLOW = `name: Gate
@@ -129,14 +148,110 @@ describe("production safety: repository rules", () => {
   });
 
   it("no tracked file exposes production refs, env files or credentials", () => {
-    const findings = trackedFiles()
-      .filter((f) => !BINARY.test(f) && f !== "package-lock.json")
-      .flatMap((f) => {
-        const content = readFileSync(path.join(root, f), "utf8");
-        return checkTrackedFile(f, content).filter(
-          (finding) => !(REF_ALLOWLIST.has(f) && finding.message.includes("project ref"))
+    const entries = trackedEntries();
+    const symlinks = new Set(entries.filter((e) => e.mode === "120000").map((e) => e.path));
+    const findings = entries
+      .filter((e) => !symlinks.has(e.path) && isContentScanned(e.path))
+      .flatMap((e) => {
+        const content = readFileSync(path.join(root, e.path), "utf8");
+        return checkTrackedFile(e.path, content).filter(
+          (finding) => !(REF_ALLOWLIST.has(e.path) && finding.message.includes("project ref"))
         );
       });
     assert.deepEqual(findings, []);
+  });
+
+  it("tracked symlinks are exactly the authorized OpenSpec skill links", () => {
+    const entries = trackedEntries();
+    assert.deepEqual(checkTrackedSymlinks(entries), []);
+    const links = entries.filter((e) => e.mode === "120000").map((e) => e.path).sort();
+    assert.deepEqual(links, Object.keys(OPENSPEC_SKILL_LINKS).sort());
+  });
+
+  it("each checked-out skill link resolves to its versioned directory inside the repository", () => {
+    const realRoot = realpathSync(root);
+    for (const [link, destination] of Object.entries(OPENSPEC_SKILL_LINKS)) {
+      assert.ok(existsSync(path.join(root, link)), `${link} is broken`);
+      assert.equal(realpathSync(path.join(root, link)), path.join(realRoot, destination));
+    }
+  });
+});
+
+describe("production safety: symlink policy regressions", () => {
+  const file = (p: string): TrackedEntry => ({ path: p, mode: "100644" });
+  const link = (p: string, target: string): TrackedEntry => ({ path: p, mode: "120000", target });
+  const skillFiles = (): TrackedEntry[] =>
+    Object.values(OPENSPEC_SKILL_LINKS).map((d) => file(`${d}/SKILL.md`));
+  const skillLinks = (): TrackedEntry[] =>
+    Object.entries(OPENSPEC_SKILL_LINKS).map(([p, d]) =>
+      link(p, `../../${d}`)
+    );
+  const legit = (): TrackedEntry[] => [...skillFiles(), ...skillLinks()];
+  const rejected = (entries: TrackedEntry[]) => checkTrackedSymlinks(entries).length > 0;
+  const replaceLink = (name: string, target: string) =>
+    legit().map((e) => (e.path === `.claude/skills/${name}` ? link(e.path, target) : e));
+
+  it("accepts exactly the seven OpenSpec skill links", () => {
+    assert.equal(skillLinks().length, 7);
+    assert.deepEqual(checkTrackedSymlinks(legit()), []);
+  });
+
+  it("rejects a symlink named like an env file", () => {
+    assert.ok(rejected([...legit(), link(".env.production", ".agents/skills/openspec")]));
+    assert.ok(rejected([...legit(), link("app/.env.local", "../.agents/skills/openspec")]));
+    assert.ok(checkTrackedSymlinks([...legit(), link(".env.production", ".agents/skills/openspec")]).some((f) => f.message.includes("environment files")));
+  });
+
+  it("rejects symlinks that try to use the docs/ exception", () => {
+    assert.ok(rejected([...legit(), link("docs/leak", "../lib")]));
+    assert.ok(rejected([...legit(), link("docs/openspec", "../.agents/skills/openspec")]));
+    assert.ok(rejected(replaceLink("openspec", "../../docs")));
+  });
+
+  it("rejects targets outside the repository", () => {
+    assert.ok(rejected(replaceLink("openspec", "/etc")));
+    assert.ok(rejected(replaceLink("openspec", "../../../outside")));
+    assert.ok(rejected(replaceLink("openspec", "../../../../etc/passwd")));
+  });
+
+  it("rejects internal targets that are not the authorized destination", () => {
+    assert.ok(rejected(replaceLink("openspec", "../../lib")));
+    assert.ok(rejected(replaceLink("openspec", "../../.agents/skills/openspec-explore")));
+    assert.ok(rejected(replaceLink("openspec", "../../.agents/skills/openspec/")));
+    assert.ok(rejected(replaceLink("openspec", "../../.agents/../.agents/skills/openspec")));
+    assert.ok(rejected([...legit(), link("lib/skills", "../.agents/skills/openspec")]));
+    assert.ok(rejected([...legit(), link(".claude/skills/other", "../../.agents/skills/openspec")]));
+  });
+
+  it("rejects broken links and destinations that are not versioned directories", () => {
+    assert.ok(rejected([...skillLinks()]));
+    assert.ok(rejected(legit().filter((e) => e.path !== ".agents/skills/openspec/SKILL.md")));
+    assert.ok(
+      rejected([
+        ...legit().filter((e) => e.path !== ".agents/skills/openspec/SKILL.md"),
+        file(".agents/skills/openspec"),
+      ])
+    );
+  });
+
+  it("rejects chains of links that bypass the restrictions", () => {
+    assert.ok(
+      rejected([
+        ...legit().filter((e) => e.path !== ".agents/skills/openspec/SKILL.md"),
+        link(".agents/skills/openspec", "../../lib"),
+      ])
+    );
+    assert.ok(rejected([...legit(), link(".agents/skills/openspec/inner", "../../../lib")]));
+    assert.ok(
+      rejected([
+        ...legit().filter((e) => !e.path.startsWith(".agents/skills/")),
+        link(".agents/skills", "../lib"),
+      ])
+    );
+  });
+
+  it("rejects destinations whose files would escape the security scan", () => {
+    assert.ok(rejected([...legit(), file(".agents/skills/openspec/logo.png")]));
+    assert.ok(isContentScanned(".agents/skills/openspec/SKILL.md"));
   });
 });

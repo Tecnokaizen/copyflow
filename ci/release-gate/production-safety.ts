@@ -13,6 +13,13 @@ export const PROTECTED_PROJECT_REFS = ["wsclqvlzjdgwkxbolhoy", "fmmfsbhcwxkaszrr
 
 export type SafetyFinding = { file: string; message: string };
 
+const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|zip|gz)$/i;
+
+/** Files whose content is scanned for refs and credentials (binaries and the lockfile are not). */
+export function isContentScanned(file: string): boolean {
+  return !BINARY.test(file) && file !== "package-lock.json";
+}
+
 const FORBIDDEN_WORKFLOW_PATTERNS: { pattern: RegExp; message: string }[] = [
   { pattern: /\bpull_request_target\b/, message: "pull_request_target runs untrusted code with repository secrets" },
   { pattern: /\$\{\{\s*secrets\./, message: "workflows must not consume secrets (CI is local-only)" },
@@ -128,4 +135,108 @@ export function checkTrackedFile(file: string, content: string): SafetyFinding[]
     }
   }
   return findings;
+}
+
+/** A tracked path as `git ls-files -s` reports it. `target` is the link text, only for symlinks. */
+export type TrackedEntry = { path: string; mode: string; target?: string };
+
+const SYMLINK_MODE = "120000";
+
+/**
+ * The only symlinks the repository may track: OpenSpec exposes its skills to
+ * Claude Code through `.claude/skills/<name>` -> `.agents/skills/<name>`.
+ * Link path and destination are matched exactly; any other symlink is rejected.
+ */
+export const OPENSPEC_SKILL_LINKS: Readonly<Record<string, string>> = Object.fromEntries(
+  [
+    "openspec",
+    "openspec-apply-change",
+    "openspec-archive-change",
+    "openspec-explore",
+    "openspec-propose",
+    "openspec-sync-specs",
+    "openspec-update-change",
+  ].map((skill) => [`.claude/skills/${skill}`, `.agents/skills/${skill}`])
+);
+
+function ancestors(file: string): string[] {
+  const parts = file.split("/");
+  return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("/"));
+}
+
+/**
+ * Symlink policy (default deny). Every symlink first gets the same name and
+ * path rules as any tracked file (applied to the link path and its text), then
+ * must be one of OPENSPEC_SKILL_LINKS with the exact expected relative target,
+ * which must be an in-repo, versioned, non-empty directory reached without
+ * passing through any other symlink, whose files are all content-scanned.
+ */
+export function checkTrackedSymlinks(entries: TrackedEntry[]): SafetyFinding[] {
+  const findings: SafetyFinding[] = [];
+  const symlinks = new Map(entries.filter((e) => e.mode === SYMLINK_MODE).map((e) => [e.path, e]));
+  const regular = entries.filter((e) => e.mode !== SYMLINK_MODE);
+
+  for (const { path: file, target = "" } of symlinks.values()) {
+    findings.push(...checkTrackedFile(file, target));
+
+    const dir = file.split("/").slice(0, -1).join("/");
+    const resolved = target.startsWith("/") ? null : normalizePosix(`${dir}/${target}`);
+    if (resolved === null || resolved === ".." || resolved.startsWith("../")) {
+      findings.push({ file, message: `symlink target ${target} points outside the repository` });
+      continue;
+    }
+
+    const destination = OPENSPEC_SKILL_LINKS[file];
+    if (destination === undefined) {
+      findings.push({ file, message: "unauthorized symlink: only the OpenSpec skill links are allowed" });
+      continue;
+    }
+    const expectedTarget = relativePosix(dir, destination);
+    if (target !== expectedTarget || resolved !== destination) {
+      findings.push({ file, message: `symlink must point exactly to ${expectedTarget}, found ${target}` });
+      continue;
+    }
+
+    const chained = [...ancestors(file), destination, ...ancestors(destination)].filter((p) => symlinks.has(p));
+    if (chained.length > 0) {
+      findings.push({ file, message: `symlink resolves through another symlink (${chained.join(", ")})` });
+      continue;
+    }
+
+    if (regular.some((e) => e.path === destination)) {
+      findings.push({ file, message: `symlink destination ${destination} is a file, not a directory` });
+      continue;
+    }
+    const destinationFiles = regular.filter((e) => e.path.startsWith(`${destination}/`));
+    if (destinationFiles.length === 0) {
+      findings.push({ file, message: `broken symlink: ${destination} is not a versioned directory` });
+      continue;
+    }
+    for (const { path: inside } of destinationFiles) {
+      if (!isContentScanned(inside)) {
+        findings.push({ file, message: `symlink destination file ${inside} is excluded from the security scan` });
+      }
+    }
+  }
+  return findings;
+}
+
+function normalizePosix(p: string): string {
+  const out: string[] = [];
+  for (const part of p.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (out.length > 0 && out[out.length - 1] !== "..") out.pop();
+      else out.push("..");
+    } else out.push(part);
+  }
+  return out.join("/");
+}
+
+function relativePosix(fromDir: string, to: string): string {
+  const from = fromDir.split("/").filter(Boolean);
+  const dest = to.split("/").filter(Boolean);
+  let i = 0;
+  while (i < from.length && i < dest.length && from[i] === dest[i]) i++;
+  return [...from.slice(i).map(() => ".."), ...dest.slice(i)].join("/");
 }

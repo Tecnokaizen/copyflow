@@ -8,7 +8,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "billing:bootstrap-catalog": "tsx scripts/billing/bootstrap-stripe-catalog.ts"
+    "billing:bootstrap-catalog": "tsx scripts/billing/bootstrap-stripe-catalog.ts",
+    "spec:validate": "openspec validate --all --strict --no-interactive",
+    "spec:list": "openspec list --specs",
+    "spec:drift": "node ci/sdd/spec-drift.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1136.0",
@@ -56,6 +59,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "3.3.7",
+    "@fission-ai/openspec": "2.2.0",
     "@types/node": "20.19.43",
     "@types/papaparse": "5.5.2",
     "@types/react": "19.2.18",
