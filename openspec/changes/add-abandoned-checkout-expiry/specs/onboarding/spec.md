@@ -11,9 +11,13 @@ Gestcopy SHALL mark as `expired`, through a scheduled job protected by a secret,
 - **WHEN** the job route is called without the valid secret
 - **THEN** the request is rejected and no attempt is changed
 
-### Requirement: ONB-06 Informe de altas pendientes
-Gestcopy SHALL report, in the response of the same job, the count of tenants in `pending_billing` older than a configured threshold, and MUST NOT delete, deactivate or rename any tenant as part of that report.
+### Requirement: ONB-06 Retención e informe de altas pendientes
+Gestcopy SHALL keep a tenant left in `pending_billing` after an abandoned checkout, with its slug reserved, for a retention period of 30 days by default, and SHALL report in the job response the count of tenants past that period. Nothing MUST delete, deactivate or rename a tenant automatically; any removal is a manual, authorized decision.
+
+#### Scenario: Alta pendiente dentro de la retención
+- **WHEN** a tenant has been `pending_billing` for less than the retention period
+- **THEN** it is not counted and the tenant is unchanged
 
 #### Scenario: Alta pendiente antigua
-- **WHEN** a tenant has been `pending_billing` for longer than the threshold
+- **WHEN** a tenant has been `pending_billing` for longer than the retention period
 - **THEN** it is counted in the report and the tenant is unchanged

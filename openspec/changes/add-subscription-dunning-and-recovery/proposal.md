@@ -1,15 +1,17 @@
 ## Why
 
-Hoy un pago fallido no tiene política: `past_due` cuenta como suscripción vigente para Checkout y para la cuota de almacenamiento, pero las funcionalidades del plan solo se resuelven con `active` o `trialing`, y el acceso del tenant no depende de la suscripción (OQ-02, OQ-18). No hay periodo de cortesía definido, ni camino documentado de recuperación, ni forma de detectar que Stripe y Gestcopy divergen. Sin esto no se puede cobrar de forma autónoma con seguridad.
+Hoy un pago fallido no tiene política: `past_due` cuenta como suscripción vigente para Checkout y para la cuota de almacenamiento, pero las funcionalidades del plan solo se resuelven con `active` o `trialing`, y el acceso del tenant no depende de la suscripción (OQ-02, OQ-18). Ruben aprobó la política comercial el 02/12/2026 (SDD-038, D-1 a D-4): 7 días de cortesía configurables, acceso restringido en modo lectura, avisos al owner y suspensión de entradas públicas. Falta implementarla de forma segura, idempotente y tras una bandera.
 
 ## What Changes
 
-- `BIL-10` Periodo de cortesía: un tenant en `past_due` conserva acceso y funcionalidades del plan durante un periodo configurable contado desde el primer pago fallido.
-- `BIL-11` Estado restringido y recuperación: pasado el periodo sin pago, el tenant pasa a un estado restringido que conserva todos los datos y la lectura; un pago correcto lo devuelve al estado normal sin intervención manual.
-- `BIL-12` Reconciliación en solo lectura entre Stripe y `subscriptions`, por modo, que informa de diferencias sin modificar ninguno de los dos lados.
-- Migración aditiva: columna `subscriptions.past_due_since` y función de lectura del estado de acceso.
-- Sin cambios de precios, planes, derechos ni condiciones comerciales: la duración de la cortesía y el comportamiento restringido son decisiones N2 recogidas en `design.md`.
-- Fuera de alcance: caducidad de checkouts (`add-abandoned-checkout-expiry`), activar Stripe Live, borrado de datos.
+- `BIL-10` Cortesía de 7 días configurable desde el primer impago (`past_due_since`); eventos repetidos, desordenados o nuevos intentos de cobro no la reinician (D-1).
+- `BIL-11` Acceso restringido: lectura, facturación, recuperación del servicio y exportación autorizada; sin creación ni edición; recuperación automática al pagar; bandera de aplicación desactivada por defecto (D-2).
+- `BIL-12` Reconciliación en solo lectura entre Stripe y `subscriptions` (sin cambios).
+- `BIL-17` Transiciones explícitas de `canceled`, `unpaid`, `incomplete` y `paused` al estado de acceso, definidas antes de implementarlas.
+- `BIL-18` Avisos al owner al impago, antes de restringir y al recuperar, idempotentes por episodio (D-3).
+- `BIL-19` Kiosk y entradas públicas suspendidas durante la restricción, sin tocar datos (D-4).
+- Migración aditiva: `subscriptions.past_due_since` con trigger, configuración de cortesía, registro de avisos y función de lectura del estado de acceso.
+- Fuera de alcance: caducidad de checkouts (`add-abandoned-checkout-expiry`), activar Stripe Live, borrado de datos, activar la bandera en Production.
 
 ## Capabilities
 
@@ -17,12 +19,12 @@ Hoy un pago fallido no tiene política: `past_due` cuenta como suscripción vige
 (ninguna)
 
 ### Modified Capabilities
-- `billing-plans`: se añaden `BIL-10`, `BIL-11` y `BIL-12`.
+- `billing-plans`: se añaden `BIL-10`, `BIL-11`, `BIL-12`, `BIL-17`, `BIL-18` y `BIL-19`.
 
 ## Impact
 
-- Prioridad P1 · nivel **N2** (acceso según estado de suscripción y condiciones comerciales: decide Ruben) con revisión técnica N1 · clase de merge **M-C** (billing, derechos efectivos, acceso y migración). Aprobar el change no autoriza el merge ni la migración en Production.
-- Requisitos afectados: BIL-10, BIL-11, BIL-12 (nuevos, `ADDED`).
-- Migración (`20261202xxxxxx_billing_past_due_grace_v1`): aditiva (columna nullable y función). Rollback: `DROP FUNCTION` y `DROP COLUMN`; sin pérdida de datos de negocio.
-- Orden: migración A (aditiva) → código (webhook rellena `past_due_since`; puerta de acceso) → sin migración B. La puerta de acceso se activa con una bandera desactivada por defecto.
-- Solapes: `lib/billing/webhook.ts` y `billing-plans` con `add-abandoned-checkout-expiry` (misma spec, migraciones distintas): el orden lo fija el arquitecto.
+- Prioridad P1 · nivel **N2 aprobado** (SDD-038, D-1 a D-4) con revisión técnica N1 de las transiciones de BIL-17 · clase de merge **M-C** (billing, acceso y migración). La aprobación comercial no autoriza implementar el merge, aplicar la migración ni activar la bandera en Production: cada una exige autorización expresa e independiente de Ruben.
+- Requisitos afectados: BIL-10, BIL-11, BIL-12, BIL-17, BIL-18, BIL-19 (`ADDED`).
+- Migración A (`20261204100000_billing_dunning_grace_v1`): aditiva (columna nullable con trigger, dos tablas de `billing_private` y funciones de lectura). Rollback: script en `supabase/rollbacks/` que retira trigger, funciones, tablas y columna; no hay datos de negocio que perder. Sin migración B.
+- Orden: migración A → código (estado de acceso, puertas y avisos tras la bandera `BILLING_DUNNING_ENFORCEMENT`, desactivada) → activación por autorización.
+- Solapes: `billing-plans` con `consolidate-tenant-entitlements` (el estado de acceso entra en su lectura única) y con `add-stripe-e2e-test-mode` (escenario 8); `lib/billing/webhook.ts` con `add-abandoned-checkout-expiry`; `release-gate.yml` con cualquier change que añada suites. El orden lo fija el arquitecto.
