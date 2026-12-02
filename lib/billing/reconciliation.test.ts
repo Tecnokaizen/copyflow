@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
+  ReconciliationModeError,
   reconcileSubscriptions,
   type LocalSubscriptionSnapshot,
   type StripeSubscriptionSnapshot,
@@ -11,11 +12,12 @@ import {
 const END = new Date("2026-12-31T00:00:00Z");
 
 function remote(over: Partial<StripeSubscriptionSnapshot> = {}): StripeSubscriptionSnapshot {
-  return { id: "sub_1", status: "active", priceId: "price_pro", currentPeriodEnd: END, ...over };
+  return { id: "sub_1", livemode: false, status: "active", priceId: "price_pro", currentPeriodEnd: END, ...over };
 }
 function local(over: Partial<LocalSubscriptionSnapshot> = {}): LocalSubscriptionSnapshot {
   return {
     tenantId: "t1",
+    livemode: false,
     providerSubscriptionId: "sub_1",
     status: "active",
     planId: "plan_pro",
@@ -76,6 +78,35 @@ describe("subscription reconciliation (BIL-12)", () => {
     assert.deepEqual(
       report.differences.map((d) => d.kind),
       ["plan_mismatch", "period_mismatch"]
+    );
+  });
+
+  it("refuses Live objects while reconciling Test, and the reverse", () => {
+    assert.throws(
+      () => run([remote({ livemode: true })], [local()]),
+      (error: unknown) => error instanceof ReconciliationModeError && error.side === "stripe"
+    );
+    assert.throws(
+      () => run([remote()], [local({ livemode: true })]),
+      (error: unknown) => error instanceof ReconciliationModeError && error.side === "local"
+    );
+    assert.throws(
+      () =>
+        reconcileSubscriptions({
+          livemode: true,
+          stripe: [remote()],
+          local: [],
+          priceToPlan: PRICES,
+        }),
+      ReconciliationModeError
+    );
+  });
+
+  it("a Live subscription id present only in the other mode is never matched", () => {
+    // Same provider id in both modes would be a mode mix: it throws, never pairs.
+    assert.throws(
+      () => run([remote()], [local({ livemode: true })]),
+      ReconciliationModeError
     );
   });
 

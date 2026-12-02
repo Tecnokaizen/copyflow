@@ -32,3 +32,7 @@ Gestcopy SHALL provide a reconciliation that compares, per Stripe mode, the subs
 #### Scenario: Suscripción solo en Stripe
 - **WHEN** Stripe holds a subscription with no row in `subscriptions`
 - **THEN** the report lists it as missing locally
+
+#### Scenario: Modos mezclados
+- **WHEN** the reconciliation of one Stripe mode receives a Stripe object or a row from the other mode
+- **THEN** it fails without producing a report and nothing is compared across modes

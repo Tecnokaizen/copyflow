@@ -10,6 +10,8 @@ import { mapStripeSubscriptionStatus } from "@/lib/billing/stripe-status";
 
 export type StripeSubscriptionSnapshot = {
   id: string;
+  /** Stripe's own `livemode` flag for the object. */
+  livemode: boolean;
   status: string;
   /** Stripe price id of the first item, when known. */
   priceId: string | null;
@@ -18,6 +20,8 @@ export type StripeSubscriptionSnapshot = {
 
 export type LocalSubscriptionSnapshot = {
   tenantId: string;
+  /** `subscriptions.livemode` of the row. */
+  livemode: boolean;
   providerSubscriptionId: string | null;
   status: string;
   planId: string | null;
@@ -55,6 +59,25 @@ export type ReconciliationReport = {
   differences: ReconciliationDifference[];
 };
 
+/**
+ * Thrown when any input object belongs to a different Stripe mode than the one
+ * being reconciled. Test and Live are never compared or mixed: the report fails
+ * closed instead of silently crossing modes.
+ */
+export class ReconciliationModeError extends Error {
+  constructor(
+    readonly side: "stripe" | "local",
+    readonly livemode: boolean
+  ) {
+    super(
+      `reconciliation received a ${side} subscription from the ${
+        livemode ? "live" : "test"
+      } mode while reconciling the ${livemode ? "test" : "live"} mode`
+    );
+    this.name = "ReconciliationModeError";
+  }
+}
+
 export function reconcileSubscriptions(input: {
   livemode: boolean;
   stripe: readonly StripeSubscriptionSnapshot[];
@@ -62,6 +85,17 @@ export function reconcileSubscriptions(input: {
   /** Stripe price id → plan id, from `billing_prices` of the same mode. */
   priceToPlan: Readonly<Record<string, string>>;
 }): ReconciliationReport {
+  for (const remote of input.stripe) {
+    if (remote.livemode !== input.livemode) {
+      throw new ReconciliationModeError("stripe", remote.livemode);
+    }
+  }
+  for (const row of input.local) {
+    if (row.livemode !== input.livemode) {
+      throw new ReconciliationModeError("local", row.livemode);
+    }
+  }
+
   const localByProviderId = new Map<string, LocalSubscriptionSnapshot>();
   for (const row of input.local) {
     if (row.providerSubscriptionId) {
