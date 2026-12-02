@@ -272,13 +272,60 @@ begin
     raise exception 'FAIL authenticated must execute the new order RPCs';
   end if;
 
-  -- The previous RPC keeps working unchanged (expand/contract window) ---------
+  -- The previous RPC cannot be used to skip the balance guard ----------------
+  -- v_o_pending was unarchived above and still owes 60.00; v_o_paid is settled.
   perform set_config('request.jwt.claim.sub', v_staff_a::text, true);
+  execute 'set local role authenticated';
+  select archived_at into v_archived_at from public.orders where id = v_o_pending;
+  execute 'reset role';
+  if v_archived_at is not null then
+    raise exception 'FAIL fixture: v_o_pending must be unarchived here';
+  end if;
+
+  v_sqlstate := null;
+  begin
+    execute 'set local role authenticated';
+    perform public.archive_order(v_o_pending, v_tenant_a);
+    execute 'reset role';
+  exception when others then
+    v_sqlstate := sqlstate;
+    execute 'reset role';
+  end;
+  if v_sqlstate is distinct from 'P0001' then
+    raise exception 'FAIL archive_order with a pending balance must fail closed (P0001), got %', v_sqlstate;
+  end if;
+  select archived_at into v_archived_at from public.orders where id = v_o_pending;
+  if v_archived_at is not null then
+    raise exception 'FAIL archive_order with a pending balance must not archive';
+  end if;
+  if exists (
+    select 1 from pg_catalog.pg_settings
+    where name = 'app.order_write' and setting = 'validated'
+  ) then
+    raise exception 'FAIL the write marker must not survive a refused archive';
+  end if;
+
+  -- Same signature, no balance: behaves as before.
+  execute 'set local role authenticated';
+  v_result := public.archive_order(v_o_paid, v_tenant_a);
+  execute 'reset role';
+  if (v_result ->> 'replay')::boolean is not false
+     or (v_result -> 'order' ->> 'archived_at') is null then
+    raise exception 'FAIL archive_order without balance must archive, got %', v_result;
+  end if;
+
+  -- Undefined total has no balance: the old replay path keeps working.
   execute 'set local role authenticated';
   v_result := public.archive_order(v_o_nototal, v_tenant_a);
   execute 'reset role';
   if (v_result ->> 'replay')::boolean is not true then
-    raise exception 'FAIL archive_order(uuid, uuid) must stay intact, got %', v_result;
+    raise exception 'FAIL archive_order of an archived order must stay a replay, got %', v_result;
+  end if;
+
+  -- Its grants are unchanged: client roles only.
+  if has_function_privilege('anon', 'public.archive_order(uuid, uuid)', 'EXECUTE')
+     or not has_function_privilege('authenticated', 'public.archive_order(uuid, uuid)', 'EXECUTE') then
+    raise exception 'FAIL archive_order grants must stay client-roles only';
   end if;
 
   raise notice 'phase73_order_unarchive_balance_guard_ok';

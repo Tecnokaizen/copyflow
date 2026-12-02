@@ -1,7 +1,7 @@
 ## 1. Migración (requiere autorización independiente para Production)
 
 - [x] 1.1 Crear `supabase/migrations/20261203110000_order_unarchive_balance_guard_v1.sql`: `unarchive_order_v1`, `archive_order_v2` y el trigger `tg_activity_log_order_unarchived`, con `search_path` vacío y `EXECUTE` solo para roles de cliente
-- [x] 1.2 Crear `supabase/rollbacks/20261203110000_order_unarchive_balance_guard_v1.sql` (`DROP TRIGGER` y `DROP FUNCTION` de los objetos nuevos)
+- [x] 1.2 Crear `supabase/rollbacks/20261203110000_order_unarchive_balance_guard_v1.sql` (`DROP TRIGGER` y `DROP FUNCTION` de los objetos nuevos y restauración literal de `archive_order`, con la advertencia de que reabre la vía sin guarda)
 - [ ] 1.3 Comprobar que el desarchivado registra `order.unarchived` en `activity_log` (mismo patrón que `tg_activity_log_order_archived`)
 
 ## 2. Aplicación

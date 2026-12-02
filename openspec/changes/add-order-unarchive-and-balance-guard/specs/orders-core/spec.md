@@ -19,6 +19,10 @@ Gestcopy SHALL archive an order only when its status is closed or cancelled, MUS
 - **WHEN** a member archives a terminal order whose total exceeds the collected amount without confirming the balance
 - **THEN** the request is rejected with HTTP 409 and code `pending_balance` and the order is not archived
 
+#### Scenario: RPC de archivado anterior
+- **WHEN** a member calls the previous archive RPC, which cannot confirm, for a terminal order with an outstanding balance
+- **THEN** the call fails without archiving and the order is unchanged
+
 #### Scenario: Saldo pendiente confirmado
 - **WHEN** a member archives a terminal order with an outstanding balance and confirms it explicitly
 - **THEN** the order is archived
