@@ -44,6 +44,16 @@ Estado observado el 02/12/2026 (Production, solo lectura, y `main` `ab63db2`):
 - **D-12** Retención de tenants `pending_billing` abandonados: cuándo borrarlos y liberar el slug (límite de ONB-06).
 - **D-13** Acceso de Ruben al sandbox de Stripe Test para los E2E y la comprobación del precio Pro de 79 € (OQ-13).
 
+## Equivalencia de derechos efectivos y aislamiento multi-tenant (verificación N1, 02/12/2026)
+
+**Regla de equivalencia.** `resolve_tenant_entitlements_v1` no puede cambiar ningún derecho: para cada tenant y cada función debe devolver exactamente lo que devuelven hoy `tenant_has_feature` y `resolve_tenant_storage_capacity_v1`. Cualquier diferencia buscada es un cambio comercial N2 aparte, no parte de este change. Incluye las particularidades vigentes, que se conservan tal cual: la prioridad `override` → plan (`active`/`trialing`) → ninguno; la función retenida (`held`) apaga el derecho de plan; y el plan **no filtra `subscriptions.livemode`** (comentario de la propia función): hoy hay una suscripción activa en Test y otra en Live y ambas cuentan. Corregirlo sería una decisión aparte.
+
+**Tamaño verificable por completo.** Production (solo lectura, 02/12/2026): 6 tenants activos, 13 funciones, 7 overrides (todos habilitados), 1 función retenida, 2 suscripciones activas (una Test y una Live) y 4 canceladas, 3 tenants sin suscripción: 78 combinaciones. La equivalencia se comprueba de forma exhaustiva, no por muestreo.
+
+**Pruebas de equivalencia (suite SQL).** (a) Para cada combinación de fixtures —override verdadero/falso, plan `active`/`trialing`/`past_due`/`canceled`/ausente, función retenida, tenant inactivo, suscripción Test y Live a la vez— el valor de cada función en la lectura única es igual al de `tenant_has_feature`, y la capacidad de almacenamiento y su fuente igual a `resolve_tenant_storage_capacity_v1`. (b) Antes de activar el consumo en la aplicación se ejecuta la misma comparación en Production **en solo lectura** sobre las 78 combinaciones y se adjunta el resultado a la PR de implementación. (c) Un test de CI compara el conjunto de códigos de función de la lectura con la tabla `features` para que una función nueva no quede fuera.
+
+**Pruebas de aislamiento multi-tenant (suite SQL).** (a) Un miembro activo del tenant A que pide los derechos del tenant B no recibe nada (mismo criterio que `tenant_has_feature`: `false`/vacío). (b) Un usuario autenticado sin membresía activa no recibe nada, ni uno con membresía desactivada. (c) `anon` no tiene `EXECUTE`. (d) La función toma el tenant de la membresía del llamador y de ningún parámetro de confianza; los valores de otro tenant no aparecen en ninguna columna devuelta. (e) `service_role` mantiene el acceso operativo actual. (f) Dos tenants con el mismo plan y overrides distintos devuelven resultados distintos y estables al alternar las llamadas.
+
 ## Orden y riesgos
 
 Migración aditiva primero, después el módulo y la reescritura de `tenantHasFeature`. Riesgo principal: regresión silenciosa de una función; se mitiga con una prueba de equivalencia que compara, para cada tenant sintético y función, la lectura nueva con `tenant_has_feature`. Aplicar en Production exige autorización independiente, backup B1.3 verificado (< 2 h) y verificación posterior.
