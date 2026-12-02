@@ -14,7 +14,7 @@ context: |
 
 rules:
   proposal:
-    - Incluir ## Why (50–1000 caracteres) y ## What Changes.
+    - "Incluir ## Why (50–1000 caracteres) y ## What Changes."
     - Indicar capacidades, prioridad (P0/P1/P2), nivel de aprobación (N0/N1/N2) e IDs de requisito afectados.
     - Marcar como decisión N2 todo cambio de precios, planes, derechos, acceso por suscripción, retención de datos o comportamiento visible a clientes finales.
     - Si hay migración, indicar orden expand/contract y qué ocurre si falla (rollback o «sin rollback por diseño»). La migración en Production requiere autorización independiente.
