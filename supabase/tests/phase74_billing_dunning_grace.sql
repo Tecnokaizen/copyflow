@@ -90,6 +90,9 @@ begin
   insert into auth.users (id, email, raw_user_meta_data) values
     (u_owner, 'owner@phase74.test', '{}'),
     (u_other, 'other@phase74.test', '{}');
+  insert into public.profiles (id, full_name) values
+    (u_owner, 'Owner P74'),
+    (u_other, 'Other P74');
   insert into public.memberships (tenant_id, user_id, role, active) values
     (t_grace, u_owner, 'owner', true),
     (t_none, u_other, 'owner', true);
