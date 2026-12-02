@@ -26,6 +26,41 @@ const rejects = (env: Record<string, string | undefined>, pattern: RegExp) =>
     error instanceof StagingGuardError && pattern.test(error.message));
 
 describe("e2e staging guard", () => {
+  const PR_PREVIEW = {
+    ...VALID,
+    E2E_TARGET_MODE: "pr-preview",
+    E2E_BASE_URL: "https://copyflow-kye16nfc3-tecnokaizen.vercel.app",
+    E2E_DEPLOYMENT_SHA: "b62c6a82c4faa2d531b01cda00591fb8022725f4",
+  };
+
+  it("pr-preview: immutable deployment URL, tenant e2e by override, Staging backend", () => {
+    const target = resolveStagingTarget(PR_PREVIEW);
+    assert.equal(target.host, "copyflow-kye16nfc3-tecnokaizen.vercel.app");
+    assert.equal(target.previewTenant, "e2e");
+    assert.equal(target.supabaseHost, `${STAGING_REF}.supabase.co`);
+    assert.equal(target.r2Bucket, STAGING_R2_BUCKET);
+  });
+
+  it("pr-preview: rejects aliases, other projects, Production and missing SHA", () => {
+    rejects({ ...PR_PREVIEW, E2E_BASE_URL: "https://copyflow-git-fix-x-tecnokaizen.vercel.app" }, /immutable/);
+    rejects({ ...PR_PREVIEW, E2E_BASE_URL: "https://e2e.preview.app.gestcopy.com" }, /immutable/);
+    rejects({ ...PR_PREVIEW, E2E_BASE_URL: "https://otherapp-kye16nfc3-tecnokaizen.vercel.app" }, /immutable/);
+    rejects({ ...PR_PREVIEW, E2E_BASE_URL: "https://copyflow-kye16nfc3-othernsp.vercel.app" }, /immutable/);
+    rejects({ ...PR_PREVIEW, E2E_BASE_URL: "https://app.gestcopy.com" }, /immutable/);
+    rejects({ ...PR_PREVIEW, E2E_DEPLOYMENT_SHA: undefined }, /E2E_DEPLOYMENT_SHA is required/);
+    rejects({ ...PR_PREVIEW, E2E_DEPLOYMENT_SHA: "b62c6a8" }, /40-hex/);
+    rejects({ ...PR_PREVIEW, E2E_SUPABASE_URL: `https://${PRODUCTION_REF}.supabase.co` }, /Production/);
+    rejects({ ...PR_PREVIEW, E2E_R2_BUCKET: "gestcopy-files" }, /Production bucket/);
+    rejects({ ...PR_PREVIEW, E2E_TARGET_MODE: "anything" }, /E2E_TARGET_MODE/);
+  });
+
+  it("pr-preview: browser egress allows only the deployment host and Staging", () => {
+    const target = resolveStagingTarget(PR_PREVIEW);
+    assert.equal(classifyRequest(target, "https://copyflow-kye16nfc3-tecnokaizen.vercel.app/orders"), "allow");
+    assert.equal(classifyRequest(target, "https://copyflow-other123-tecnokaizen.vercel.app/"), "foreign");
+    assert.equal(classifyRequest(target, `https://${PRODUCTION_REF}.supabase.co/rest/v1/x`), "production");
+  });
+
   it("accepts the e2e tenant on Staging", () => {
     const target = resolveStagingTarget(VALID);
     assert.equal(target.baseUrl, "https://e2e.preview.app.gestcopy.com");

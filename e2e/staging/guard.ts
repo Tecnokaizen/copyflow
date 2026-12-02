@@ -115,7 +115,33 @@ function refuseAmbiguity(env: Env, supabaseOrigin: string) {
   }
 }
 
+/**
+ * Immutable Vercel deployment URL of project `copyflow` (team `tecnokaizen`):
+ * `copyflow-<id>-tecnokaizen.vercel.app`. Branch aliases (`copyflow-git-…`) are
+ * rejected: they move with the branch, so they cannot identify the tested commit.
+ */
+const PR_DEPLOYMENT_HOST = /^copyflow-(?!git-)[a-z0-9]{6,12}-tecnokaizen\.vercel\.app$/;
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * `E2E_TARGET_MODE=pr-preview` (docs/E2E-PREVIEW-PR-V1.md): the immutable
+ * deployment URL of one PR commit, tenant `e2e` chosen with the Preview override.
+ * Same Staging backend checks as the default alias mode.
+ */
+function resolvePrPreviewTarget(env: Env): StagingTarget {
+  const base = parseHttps("E2E_BASE_URL", required(env, "E2E_BASE_URL"));
+  if (!PR_DEPLOYMENT_HOST.test(base.hostname)) {
+    throw new StagingGuardError("pr-preview E2E_BASE_URL must be an immutable copyflow deployment URL (copyflow-<id>-tecnokaizen.vercel.app)");
+  }
+  const sha = required(env, "E2E_DEPLOYMENT_SHA");
+  if (!COMMIT_SHA.test(sha)) throw new StagingGuardError("E2E_DEPLOYMENT_SHA must be a full 40-hex commit SHA");
+  return { baseUrl: base.origin, host: base.hostname, ...stagingBackend(env), previewTenant: E2E_TENANT_SLUG };
+}
+
 export function resolveStagingTarget(env: Env = process.env): StagingTarget {
+  const mode = env.E2E_TARGET_MODE?.trim() || "alias";
+  if (mode === "pr-preview") return resolvePrPreviewTarget(env);
+  if (mode !== "alias") throw new StagingGuardError("E2E_TARGET_MODE must be alias or pr-preview");
   const base = parseHttps("E2E_BASE_URL", required(env, "E2E_BASE_URL"));
   const expectedHost = `${E2E_TENANT_SLUG}.${PREVIEW_BASE_DOMAIN}`;
   const slug = base.hostname.endsWith(`.${PREVIEW_BASE_DOMAIN}`)
