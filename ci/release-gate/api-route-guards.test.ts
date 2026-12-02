@@ -53,6 +53,8 @@ const EXCEPTIONS: Record<string, { delegate: string } | { public: string }> = {
 /** Routes allowed to construct the service_role client. */
 const ADMIN_CLIENT_ROUTES = new Set([
   "billing/subscription/route.ts",
+  // ONB-05: CRON_SECRET-protected job; only calls expire_abandoned_checkout_attempts_v1.
+  "internal/billing/expire-checkouts/route.ts",
   "internal/files/cleanup/route.ts",
   "invitations/signup/route.ts",
   "onboarding/status/route.ts",

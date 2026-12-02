@@ -165,7 +165,8 @@ export function isTrustedAppHost(
  * for authorization and authenticates by other means, or already enforces a
  * stricter, fail-closed host policy of its own:
  * - `/api/webhooks/stripe`: verified `stripe-signature`, rejected before any work.
- * - `/api/internal/files/cleanup`: `CRON_SECRET` bearer, timing-safe compare.
+ * - `/api/internal/files/cleanup` and `/api/internal/billing/expire-checkouts`:
+ *   `CRON_SECRET` bearer, timing-safe compare.
  * - `/api/kiosk/orders`, `/kiosk`, `/kiosk/`: `trustedKioskRequestContext`
  *   (independent validator; a null context is a 404 before any data access).
  *
@@ -175,6 +176,7 @@ export function isTrustedAppHost(
  */
 export const HOST_GATE_EXEMPT_PATHS: readonly string[] = [
   "/api/webhooks/stripe",
+  "/api/internal/billing/expire-checkouts",
   "/api/internal/files/cleanup",
   "/api/kiosk/orders",
   "/kiosk",
