@@ -1,7 +1,8 @@
 name: Specs (OpenSpec)
 
-# SDD nivel L0 (informativo): valida las specs y los changes de OpenSpec y comprueba
-# que las skills generadas no derivan. Solo local: sin secretos, sin acceso remoto.
+# SDD niveles L0 y L1: valida las specs y los changes de OpenSpec, comprueba que las
+# skills generadas no derivan y que los changes archivados tienen todas sus tareas
+# (L1; el Purpose de las specs lo comprueba ci/sdd/l1-checks.test.ts en el job App). Solo local: sin secretos, sin acceso remoto.
 # OpenSpec es una devDependency; no se ejecuta ni en el build ni en runtime, así que
 # su Node mínimo (22.20) se exige solo aquí y no en `engines`.
 
@@ -48,3 +49,6 @@ jobs:
 
       - name: Generated skills drift
         run: npm run spec:drift
+
+      - name: Archived changes complete (L1)
+        run: npx --no-install openspec validate --archived --no-interactive
