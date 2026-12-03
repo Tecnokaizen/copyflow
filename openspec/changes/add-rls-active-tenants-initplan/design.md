@@ -42,11 +42,12 @@ No fue un valor aleatorio. El servidor de Staging registró el plan (`auto_expla
 ## Decisiones
 
 - **D1** Función `public.active_tenant_ids() returns uuid[]` con `LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''`: `select coalesce(array_agg(m.tenant_id), '{}') from public.memberships m join public.tenants t on t.id = m.tenant_id where m.user_id = auth.uid() and m.active = true and t.active = true`. Misma lógica que `is_active_tenant_member`, agregada.
-- **D2** La política usa `tenant_id = any ((select public.active_tenant_ids()))`. El `select` escalar escondido en el subselect obliga a PostgreSQL a evaluar la función una sola vez como initplan. Sin el `select` se evaluaría por fila.
+- **D2** La política usa `tenant_id = any (((select public.active_tenant_ids()))::uuid[])` (el cast `::uuid[]` es necesario porque el subselect escalar no conserva el tipo para `= any`). El `select` escalar escondido en el subselect obliga a PostgreSQL a evaluar la función una sola vez como initplan. Sin el `select` se evaluaría por fila.
 - **D3** `EXECUTE` revocado a `PUBLIC` y concedido a `authenticated`, `postgres` y `service_role`, igual que `is_active_tenant_member`. `anon` queda sin acceso.
 - **D4** Solo se cambian las dos políticas de `SELECT`. Las políticas de escritura y las RPC siguen con `is_tenant_member`, porque no leen por fila a gran escala.
 - **D5** Alternativas descartadas: (a) índices trigram en `orders`, no usados; (b) `service_role` o RPC propia `SECURITY DEFINER` para la búsqueda, descartado por la orden de no debilitar RLS; (c) subconsulta `exists` correlacionada inline, el planificador la trata como semi-join pero hay que comprobar el plan y no mejora la simplicidad de D2.
 
+- **D8** (implementación, SDD-045) La migración usa `ALTER POLICY ... USING (...)` y no `DROP POLICY`/`CREATE POLICY`: conserva nombre, comando, rol y `PERMISSIVE`, no hay instante sin política y no activa la regla de DDL destructivo del guard. Una precondición dentro de la misma transacción exige que cada política exista como `SELECT`, `PERMISSIVE`, rol `authenticated` y con `qual` igual a `is_tenant_member(tenant_id)`; si no coincide, la migración aborta sin cambios. El rollback revierte primero las políticas y después elimina la función.
 - **D6** Alcance inicial limitado a las dos políticas de `SELECT` que lee la búsqueda (`orders`, `clients`). Cualquier ampliación a otras tablas con `is_tenant_member` exige otro change.
 - **D7** Recomendación para #212, sin migración: separar G en lecturas de pedidos y de clientes, y filtrar el embed por tenant. No sustituye a D1/D2.
 
@@ -57,6 +58,14 @@ No fue un valor aleatorio. El servidor de Staging registró el plan (`auto_expla
 - **R4** La causa del cambio de plan que produjo los 39 s no está demostrada (E5); el riesgo de un plan con recorrido completo de `clients` existe mientras el embed no filtre por tenant.
 - **R3** Cambiar políticas de `orders` afecta a todas las lecturas de la tabla: la prueba SQL de equivalencia y el release gate completo en Staging son obligatorios antes de pedir Production.
 
-## Migración (propuesta, sin aplicar)
+### E6. Contraste con las definiciones reales (Staging, solo lectura, 03/12/2026)
 
-Una transacción: crear la función, `REVOKE`/`GRANT`, `DROP POLICY` y `CREATE POLICY` de `orders_select_member` y `clients_select_member`. Rollback: recrear ambas políticas con `public.is_tenant_member(tenant_id)` y `DROP FUNCTION public.active_tenant_ids()`.
+`orders_select_member` y `clients_select_member`: `SELECT`, `PERMISSIVE`, rol `{authenticated}`, `qual = is_tenant_member(tenant_id)`. Políticas de `orders` y de `clients`: exactamente `*_insert_operator`, `*_select_member` y `*_update_operator`. `is_tenant_member` e `is_active_tenant_member`: `SECURITY DEFINER`, `STABLE`, `search_path` vacío, ACL `postgres`/`authenticated`/`service_role`. Sin membresías duplicadas por (tenant, usuario). `active_tenant_ids` no existe en Staging.
+
+## Migración (implementada, no aplicada en Staging ni Production)
+
+- `supabase/migrations/20261204130000_orders_clients_select_active_tenant_ids_v1.sql`: una transacción con `lock_timeout` de 5 s, precondición (D8), `CREATE OR REPLACE FUNCTION public.active_tenant_ids()`, `REVOKE` a `PUBLIC` y `anon`, `GRANT EXECUTE` a `authenticated`, `postgres` y `service_role`, y `ALTER POLICY` de las dos políticas `SELECT`.
+- `supabase/rollbacks/20261204130000_orders_clients_select_active_tenant_ids_v1.sql`: `ALTER POLICY` de vuelta a `public.is_tenant_member(tenant_id)` y `DROP FUNCTION public.active_tenant_ids()`.
+- `supabase/tests/phase80_orders_clients_select_active_tenant_ids.sql` (rollback-only, registrada en el job Database del release gate): equivalencia con `is_active_tenant_member`, aislamiento, revocación de membresía y de tenant, permisos y forma de la función, conjunto exacto de políticas con escritura intacta, `anon` sin lectura y `InitPlan` en `EXPLAIN`.
+
+Procedimiento de aplicación (cada paso requiere su autorización; ninguno se ha ejecutado): 1) release gate completo en verde sobre el SHA a promover; 2) aplicar en Staging y volver a ejecutar phase80 y los E2E; 3) backup B1.3 de menos de 2 h y autorización independiente de Ruben; 4) aplicar en Production y verificar en solo lectura que las dos políticas contienen `active_tenant_ids` y que la función no tiene EXECUTE para `anon`. Rollback: ejecutar el script de rollback en la misma base; es transaccional y no toca datos.

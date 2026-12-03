@@ -155,6 +155,7 @@ jobs:
             phase66_order_invoice_tracking \
             phase67_order_work_sequence_auto_finish \
             phase68_order_line_item_calculator \
+            phase80_orders_clients_select_active_tenant_ids \
             phase13_order_lifecycle \
             phase14_order_archived_immutability \
             phase15_order_concurrency \

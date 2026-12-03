@@ -1,7 +1,7 @@
 ## 1. Revisión y autorización (bloqueante)
 
 - [ ] 1.1 Revisión técnica del arquitecto (N1)
-- [ ] 1.2 Autorización de Ruben (N2, RLS)
+- [x] 1.2 Autorización de Ruben (N2, RLS): SDD-045, solo implementación y pruebas en entornos aislados
 
 ## 2. Medición adicional previa (sin migración)
 
@@ -13,8 +13,8 @@
 
 ## 3. Migración (requiere autorización independiente para Production)
 
-- [ ] 3.1 Crear `supabase/migrations/2026120xxxxxxx_orders_clients_select_active_tenant_ids_v1.sql` (función, grants, dos políticas) según `design.md`
-- [ ] 3.2 Crear el script de rollback en `supabase/rollbacks/`
+- [x] 3.1 Crear `supabase/migrations/20261204130000_orders_clients_select_active_tenant_ids_v1.sql` (función, grants, dos políticas) según `design.md` (implementada; sin aplicar en Staging ni Production)
+- [x] 3.2 Crear el script de rollback en `supabase/rollbacks/` (probado en el entorno aislado local)
 
 ## 4. Pruebas
 
