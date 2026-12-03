@@ -80,8 +80,8 @@ begin
   -- t3: membresía de ub inactiva; t4: tenant inactivo; ud: membresía inactiva en t1.
   update public.memberships set active = false where tenant_id = t3 and user_id = ub;
   update public.memberships set active = false where tenant_id = t1 and user_id = ud;
-  update public.tenants set active = false where id = t4;
   perform pg_temp.as_user(null);
+  update public.tenants set active = false where id = t4;
 
   -- 1. Equivalencia con is_active_tenant_member para cada identidad (filas visibles por RLS frente a la definición).
   for j in 1..5 loop
@@ -140,6 +140,7 @@ begin
   perform pg_temp.ok(n_before = 3 and n_after = 0, 'revocar la membresía deja a a sin pedidos de t1');
   perform pg_temp.as_user(ub);
   update public.memberships set active = true where tenant_id = t1 and user_id = ua;
+  perform pg_temp.as_user(null);
   update public.tenants set active = false where id = t1;
   perform pg_temp.as_user(ua); set local role authenticated;
   select count(*) into n_after from public.orders where tenant_id = t1;
@@ -147,7 +148,7 @@ begin
   select count(*) into n_after from public.clients where tenant_id = t1;
   perform pg_temp.ok(n_after = 0, 'desactivar el tenant oculta sus clientes');
   reset role;
-  perform pg_temp.as_user(ub);
+  perform pg_temp.as_user(null);
   update public.tenants set active = true where id = t1;
   perform pg_temp.as_user(ua); set local role authenticated;
   perform pg_temp.ok((select count(*) from public.orders where tenant_id = t1) = 3, 'reactivar devuelve el acceso');
