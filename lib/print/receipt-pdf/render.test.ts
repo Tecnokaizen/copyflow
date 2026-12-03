@@ -65,6 +65,7 @@ describe("customer receipt PDF (E4)", () => {
     const pickup = find("Tienda Centro");
     assert.ok(balance.y < paid.y, "the block comes after the amount rows");
     assert.ok(note.y < balance.y, "the note goes below the balance");
+    assert.ok(balance.y - note.y >= 12, "the note does not touch the amount (A4 check: it did at 7 pt)");
     assert.ok(pickup.y < note.y, "dates and pickup follow the block");
     assert.ok(balance.right <= pdf.getPage(0).getWidth() - 39);
     assert.ok(note.right <= pdf.getPage(0).getWidth() - 39);
