@@ -19,10 +19,11 @@
 ## 4. Pruebas
 
 - [x] 4.1a Equivalencia en el entorno aislado: miembro activo, membresía inactiva, tenant inactivo, sin membresía, varios tenants, sin sesión, revocación de membresía y de tenant (E2)
-- [ ] 4.1 Prueba SQL de equivalencia como `supabase/tests/*.sql` ejecutable en el release gate, en el PR de migración (SCY-10)
-- [ ] 4.2 Prueba de que `anon` no puede ejecutar `active_tenant_ids()` y de que la función tiene `search_path` vacío (SCY-05, SCY-10)
+- [x] 4.1 Prueba SQL de equivalencia como `supabase/tests/phase80_orders_clients_select_active_tenant_ids.sql`, registrada en el job Database del release gate (SCY-10). Verificada en CI sobre el esquema completo (SHA `cb95c38`, job Database verde); no aplicada en Staging ni Production
+- [x] 4.2 Prueba de que `anon` no puede ejecutar `active_tenant_ids()` y de que la función tiene `search_path` vacío (SCY-05, SCY-10): bloque 5 de phase80 e invariantes de seguridad del release gate, verdes en CI (SHA `cb95c38`)
 - [x] 4.3a `EXPLAIN` en el entorno aislado: `InitPlan` con `tenant_id = ANY($n)`, 1.423 buffers frente a 35.688 (E1)
-- [ ] 4.3 Repetir el `EXPLAIN` en Staging con la migración aplicada, dentro de la prueba SQL (SCY-10)
+- [x] 4.3 `EXPLAIN` con `InitPlan` dentro de phase80 sobre el esquema completo en CI (SCY-10)
+- [ ] 4.3b Repetir el `EXPLAIN` en Staging con la migración aplicada (requiere aplicarla; pendiente de autorización)
 - [ ] 4.4 Ejecutar el release gate completo y registrar la evidencia en `docs/sdd-baseline/evidence/platform-security.md`
 
 ## 5. Promoción
