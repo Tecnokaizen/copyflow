@@ -1,0 +1,6 @@
+# EXPLAIN (ANALYZE) sobre clients (45.000 filas del tenant), sin RLS, mismo tenant
+name ~* '.*zxqv.*'          -> Bitmap Heap Scan + Filter; índice usado: clients_tenant_active_idx; 34,3 ms
+name ilike '%zxqv%'         -> idem; 37,8 ms
+lower(name) like '%zxqv%'   -> Bitmap Index Scan en clients_name_trgm_idx; 0,11 ms
+orders reference/title ~*   -> Bitmap Heap Scan + Filter; índice usado: orders_created_at_idx (50.000 filas leídas); 43,8 ms
+# Los filtros de PostgREST (imatch, ilike) no usan los índices trigram, que están definidos sobre lower(columna).

@@ -5,7 +5,10 @@
 
 ## 2. Medición adicional previa (sin migración)
 
-- [ ] 2.1 Repetir 15.000 y 50.000 pedidos por tenant con tablas reales en un entorno desechable (no Staging compartido ni Production), con `EXPLAIN (ANALYZE, BUFFERS)` de la política actual y de la alternativa
+- [x] 2.1 Repetir 5.000, 15.000 y 50.000 pedidos por tenant con tablas persistentes en un entorno aislado local con datos sintéticos, con `EXPLAIN (ANALYZE, BUFFERS)` de la política actual y de la alternativa (E1)
+- [ ] 2.1b Repetir 15.000 y 50.000 pedidos por tenant en un proyecto Supabase aislado y desechable (hardware representativo; no Staging compartido ni Production)
+- [x] 2.3 Investigar la ejecución de 39 s: plan registrado en el log de Staging (Merge Left Join con recorrido completo de `pc`); reproducción local sin éxito (E5)
+- [ ] 2.4 Determinar la causa del cambio de plan de la ejecución de 39 s (estadísticas, `temp_buffers` o plan sin filtro de tenant en el embed)
 - [ ] 2.2 Medir el p95 del endpoint completo de búsqueda con autenticación y carga representativa
 
 ## 3. Migración (requiere autorización independiente para Production)
@@ -15,9 +18,11 @@
 
 ## 4. Pruebas
 
-- [ ] 4.1 Prueba SQL de equivalencia con `is_active_tenant_member`: miembro activo, membresía inactiva, tenant inactivo, sin membresía, varios tenants y sin sesión (SCY-10)
+- [x] 4.1a Equivalencia en el entorno aislado: miembro activo, membresía inactiva, tenant inactivo, sin membresía, varios tenants, sin sesión, revocación de membresía y de tenant (E2)
+- [ ] 4.1 Prueba SQL de equivalencia como `supabase/tests/*.sql` ejecutable en el release gate, en el PR de migración (SCY-10)
 - [ ] 4.2 Prueba de que `anon` no puede ejecutar `active_tenant_ids()` y de que la función tiene `search_path` vacío (SCY-05, SCY-10)
-- [ ] 4.3 Comprobar con `EXPLAIN` que la función se evalúa como initplan, una vez por sentencia (SCY-10)
+- [x] 4.3a `EXPLAIN` en el entorno aislado: `InitPlan` con `tenant_id = ANY($n)`, 1.423 buffers frente a 35.688 (E1)
+- [ ] 4.3 Repetir el `EXPLAIN` en Staging con la migración aplicada, dentro de la prueba SQL (SCY-10)
 - [ ] 4.4 Ejecutar el release gate completo y registrar la evidencia en `docs/sdd-baseline/evidence/platform-security.md`
 
 ## 5. Promoción

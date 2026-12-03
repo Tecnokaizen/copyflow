@@ -1,0 +1,6 @@
+# Política actual, 50.000 pedidos por tenant, 5 tenants, 3 repeticiones (statement_timeout 900 s; el intento previo con 120 s expiró)
+ACTUAL n=50000 por tenant, 5 tenants, 3 reps
+P: filas=1 p50=2659.4 ms p95=2878.9 ms max=2903.3 ms
+G común (garcia): filas=21 p50=5641.9 ms p95=5878.5 ms max=5904.7 ms
+G medio (calendario): filas=21 p50=5930.3 ms p95=6493.1 ms max=6555.6 ms
+G raro (zxqv): filas=0 p50=6135.7 ms p95=6280.5 ms max=6296.6 ms

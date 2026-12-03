@@ -1,0 +1,13 @@
+# Consulta de 39,3 s: log de Staging (postgres_logs, auto_explain), 03/12/2026 17:00:37Z. Texto de consulta y plan registrados por el servidor.
+duration: 39285.736 ms
+Aggregate
+  -> Limit
+       InitPlan 1, InitPlan 2 (membresía evaluada una vez)
+       -> Sort (due_at desc nulls last, created_at desc, id)
+            -> Merge Left Join   (cost=39.38..16001.54 rows=1363)
+                 Merge Cond: (o.client_id = c.id)
+                 -> Index Scan using po_tenant_id_client_id_idx on po o  (rows=49536)
+                 -> Index Scan using pc_pkey on pc c                     (rows=132659)   <- recorrido de TODA la clave primaria, todos los tenants
+                      Filter: (tenant_id = ANY (InitPlan 2))
+# Tablas pg_temp (temp_buffers por defecto, 8 MB). Sin otros errores ni timeouts en ese intervalo; checkpoints normales (<17 s, 130-170 buffers).
+# Reproducción local (PostgreSQL 16, 150.000 pedidos y 135.000 clientes temporales): 130-270 ms con y sin ANALYZE y con temp_buffers de 8 MB a 1 GB; el plan Merge Left Join no se reprodujo.

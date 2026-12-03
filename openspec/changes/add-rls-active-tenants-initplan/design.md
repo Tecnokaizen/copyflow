@@ -2,25 +2,42 @@
 
 La búsqueda global (#212) lee `orders` con el embed de `clients` bajo RLS (`authenticated`, sin `service_role`, sin RPC). Las políticas `orders_select_member` y `clients_select_member` llaman a `is_tenant_member(tenant_id)` → `is_active_tenant_member(tenant_id)`, `SECURITY DEFINER STABLE`. Al depender del argumento de cada fila, PostgreSQL la evalúa por fila.
 
-## Evidencia (SDD-042, 03/12/2026, Staging, solo objetos `pg_temp`, sin migraciones ni cambios en políticas reales)
+## Evidencia
 
-Método: transacción con `statement_timeout`/`lock_timeout`, tablas temporales con la forma de `orders`/`clients`, 3 tenants sintéticos por escenario (solo uno con membresía del usuario de prueba), rol `authenticated`, `auth.uid()` fijado por `request.jwt.claim.sub`, todo revertido con `raise exception`. P = lectura prioritaria (referencia exacta/sufijo), G = lectura general (referencia/título/cliente con `~*`). Cada cifra es la mediana de las repeticiones del escenario.
+Los guiones y los resultados completos están en `evidence/`. Los estados se mantienen separados: **implementado** = nada (este change no tiene migración ni código); **verificado** = lo que figura abajo, solo en un entorno aislado con datos sintéticos; **desplegado** = nada en Staging ni en Production.
 
-| Escenario | Pedidos por tenant | P | G común | G raro |
-|---|---|---|---|---|
-| RLS actual (`is_tenant_member` por fila) | 5.000 | 1.458 ms | 2.926 ms | 2.914 ms |
-| RLS actual + índice trigram en `orders` | 5.000 | 1.438 ms | 2.927 ms | 2.905 ms |
-| Sin RLS (referencia) | 5.000 | 8–10 ms | 44 ms | — |
-| Pertenencia evaluada una vez (initplan) | 5.000 | 9 ms | 41 ms | 29 ms |
-| Pertenencia evaluada una vez | 15.000 | 24 ms | ≈125 ms | 92 ms |
-| Pertenencia evaluada una vez | 50.000 | 138 ms | 1.118 ms | 995 ms |
+### E1. Entorno aislado con tablas persistentes (SDD-043, 03/12/2026)
 
-- Coste por fila de la función actual: ≈0,29–0,35 ms; la lectura es lineal en las filas recorridas.
-- Los índices trigram sobre `orders` no se usan: el `OR` entre columnas de `orders` y del cliente embebido fuerza el recorrido por el índice de `tenant_id`.
-- Con la pertenencia evaluada una vez, 5.000 y 15.000 quedan al nivel de «sin RLS».
-- Con 50.000 pedidos por tenant, G queda en ≈1 s aunque se evalúe la membresía una vez: el coste ya no es de RLS sino del plan de búsqueda. En G común hubo una ejecución de 39 s atribuida a la caché de tablas temporales (`temp_buffers`); las tablas temporales sesgan los resultados de E/S, por lo que 50.000 debe repetirse con tablas reales de un entorno desechable antes de afirmar nada.
-- Volumen real de SUR4 (consulta agregada de solo lectura en Production, autorizada por Ruben): 399 pedidos y 356 clientes; 0 referencias fuera de formato, 0 solo dígitos. Con la política actual el coste estimado es ≈120 ms (P) y ≈230 ms (G): dentro de 500 ms hoy, y se rebasa a partir de unos 860 pedidos recorridos.
-- Equivalencia de la política alternativa (tablas emuladas): miembro activo, membresía inactiva, sin membresía, varios tenants con mezcla de activos/inactivos, tenant inactivo y sin sesión (`auth.uid()` nulo) devuelven el mismo conjunto de tenants que `is_active_tenant_member`. Aislamiento verificado con 3 tenants sintéticos.
+PostgreSQL 16.15 local (2 vCPU, 8 GB, `shared_buffers` 512 MB, `track_io_timing`), sin conexión con Staging ni Production. Réplica reducida de `orders` y `clients` con los índices reales, la política actual (`is_tenant_member` → `is_active_tenant_member`, `SECURITY DEFINER`, `search_path` vacío) y la política candidata. Datos sintéticos: 5 tenants con el mismo número de pedidos (clientes = 90 % de los pedidos), el usuario de prueba es miembro activo de uno. Rol `authenticated`, `auth.uid()` por `request.jwt.claim.sub`. P = lectura prioritaria; G = lectura general (referencia, título y cliente). Las consultas reproducen la forma de PostgREST (`tenant_id = X`, `or`, embed de clientes, `order by due_at desc nulls last, created_at desc, id limit 21`). p50 / p95 en ms.
+
+| Pedidos por tenant | Política | P | G común | G medio | G raro |
+|---|---|---|---|---|---|
+| 5.000 (20 rep.) | actual | 249 / 288 | 539 / 577 | 564 / 656 | 508 / 592 |
+| 5.000 | InitPlan | 4,8 / 6,0 | 14,6 / 16,7 | 19,1 / 21,7 | 13,7 / 19,4 |
+| 15.000 (15 rep.) | actual | 694 / 721 | 1.540 / 1.689 | 1.622 / 1.950 | 1.533 / 1.743 |
+| 15.000 | InitPlan | 13,9 / 16,4 | 42,1 / 55,3 | 48,3 / 67,9 | 34,7 / 42,2 |
+| 50.000 (3 rep.) | actual | 2.659 / 2.879 | 5.642 / 5.879 | 5.930 / 6.493 | 6.136 / 6.281 |
+| 50.000 (10 rep.) | InitPlan | 53,9 / 72,9 | 151 / 187 | 187 / 286 | 123 / 145 |
+
+- `EXPLAIN (ANALYZE, BUFFERS)`, 5.000 pedidos, G común: la política actual muestra `Filter: is_tenant_member(tenant_id)` en `orders` y en `clients` y 35.688 buffers (655 ms en esa ejecución); la candidata muestra `InitPlan 3` y `InitPlan 4` con `tenant_id = ANY($2)` / `ANY($3)`, 1.423 buffers y 16,5 ms. La función se evalúa una vez por sentencia.
+- El coste de la política actual es lineal en las filas recorridas del tenant (≈ 0,05 ms por fila en este equipo). Las cifras absolutas dependen del hardware; el cociente entre políticas es lo que se traslada.
+- **Escala a Supabase.** En Staging, con tablas temporales, la política actual costó ≈ 0,29 ms por fila y la candidata dio P 138 ms y G 995–1.118 ms a 50.000 por tenant. Con 5.000 pedidos, esa medición fue de 2 a 6 veces más lenta que esta (P 1.458 vs 249; G 2.926 vs 539). Con ese factor, G a 50.000 pedidos podría quedar entre ≈ 0,4 y ≈ 1 s en una instancia de Staging, es decir, **el objetivo de 500 ms a 50.000 pedidos no está demostrado**. A 15.000 (G ≈ 42–68 ms local, ≈ 125 ms en Staging) sí se cumple con margen.
+
+### E2. Equivalencia de seguridad (`evidence/equiv.sh`, resultado en `evidence/resultado_equivalencia.txt`)
+
+Con los 5 tenants de 50.000 pedidos y 45.000 clientes cada uno, las filas visibles por tenant (pedidos y clientes) son idénticas con ambas políticas para: miembro activo de un tenant (solo ve el suyo); miembro de varios tenants con un tenant de membresía inactiva y otro tenant inactivo (ve solo los dos activos); usuario sin membresía; usuario con solo membresía inactiva; sin sesión (`auth.uid()` nulo). Revocación: al desactivar la membresía de un usuario, ambas políticas pasan a 0 filas visibles en la sentencia siguiente. Al desactivar un tenant, ambas dejan de mostrar sus filas. Permisos de `active_tenant_ids()`: `anon` no puede ejecutarla, `authenticated` sí, `SECURITY DEFINER`, `search_path=""`, `STABLE`; `anon` sigue sin acceso a `orders`. Aislamiento multi-tenant: ningún usuario ve filas de un tenant sin membresía activa.
+
+### E3. Índices existentes (`evidence/resultado_indices_existentes.txt`)
+
+Los índices trigram de `clients` están definidos sobre `lower(columna)` y solo se usan con `lower(columna) LIKE '%…%'` (0,11 ms frente a 34 ms). Los filtros de PostgREST (`imatch`, `ilike` sobre la columna) no los usan, de modo que **ninguna reescritura del filtro desde el cliente los aprovecha sin una vista o RPC** (fuera del alcance de este change). `orders.reference` y `orders.title` no tienen índice trigram: el recorrido del tenant es inevitable sin migración. Los índices trigram añadidos en `orders` tampoco se usan (medición previa en Staging con tablas temporales).
+
+### E4. Separación de la lectura general en pedidos y clientes (para #212; sin cambios en este change)
+
+En la prueba con 50.000 pedidos por tenant e InitPlan (`evidence/resultado_separacion_50k.txt`): dividir G en «pedidos» (referencia y título) y «clientes» y fusionar en la aplicación devuelve exactamente el mismo top-21 que la lectura combinada en los 11 términos probados. Es lossless por construcción: el top-k de la unión es el top-k de la unión de los top-k, y la existencia de una fila 21 se conserva (si una lectura trae 21 filas hay más; si ninguna las trae, la unión es el conjunto completo). Como las dos lecturas se lanzan en paralelo, el coste es el máximo de las dos. Añadir el filtro de tenant al embed (`client_search.tenant_id = tenant`, expresable en PostgREST) evita recorrer los clientes de todos los tenants. Mejora del p50 frente a la lectura combinada: garcia 164 → 145 ms, calendario 192 → 113 ms, zxqv 117 → 53 ms, «contacto lopez» 248 → 151 ms (−12 % a −55 %). La ganancia es modesta frente a la de RLS: sin RLS evaluada una vez, la separación no basta.
+
+### E5. Ejecución de 39 s (`evidence/resultado_39s_staging.txt`)
+
+No fue un valor aleatorio. El servidor de Staging registró el plan (`auto_explain`, 17:00:37Z) de esa consulta sobre las tablas `pg_temp`: un **Merge Left Join** que recorre toda la clave primaria de `pg_temp.pc` (≈ 133.000 clientes de todos los tenants, `Filter: tenant_id = ANY(InitPlan 2)`) con acceso aleatorio por UUID sobre una tabla temporal con `temp_buffers` por defecto (8 MB). La unión no tenía filtro de tenant en `pc`, de modo que el planificador no podía acotar los clientes. No hubo otros errores, timeouts ni checkpoints anómalos en ese intervalo. Local: con 150.000 pedidos y 135.000 clientes temporales, 130–270 ms con y sin `ANALYZE` y con `temp_buffers` de 8 MB a 1 GB; el plan Merge Left Join no se reprodujo, de modo que **la causa del cambio de plan sigue sin demostrarse**: lo demostrado es el plan que la produjo. Se descarta como cifra de rendimiento; la medición debe repetirse con tablas persistentes en un entorno de Supabase real y aislado.
 
 ## Decisiones
 
@@ -30,10 +47,14 @@ Método: transacción con `statement_timeout`/`lock_timeout`, tablas temporales 
 - **D4** Solo se cambian las dos políticas de `SELECT`. Las políticas de escritura y las RPC siguen con `is_tenant_member`, porque no leen por fila a gran escala.
 - **D5** Alternativas descartadas: (a) índices trigram en `orders`, no usados; (b) `service_role` o RPC propia `SECURITY DEFINER` para la búsqueda, descartado por la orden de no debilitar RLS; (c) subconsulta `exists` correlacionada inline, el planificador la trata como semi-join pero hay que comprobar el plan y no mejora la simplicidad de D2.
 
+- **D6** Alcance inicial limitado a las dos políticas de `SELECT` que lee la búsqueda (`orders`, `clients`). Cualquier ampliación a otras tablas con `is_tenant_member` exige otro change.
+- **D7** Recomendación para #212, sin migración: separar G en lecturas de pedidos y de clientes, y filtrar el embed por tenant. No sustituye a D1/D2.
+
 ## Riesgos y preguntas abiertas
 
-- **R1** A 50.000 pedidos por tenant el objetivo de 500 ms para G no está demostrado ni con esta política. Se necesita medir con tablas reales y, si no se alcanza, abrir otro change para el plan de la búsqueda (por ejemplo columna normalizada de texto con índice) antes de prometer ese volumen. El objetivo actual (≤ 15.000) sí se cumple en las medidas.
-- **R2** Los datos sintéticos están en tablas temporales; falta repetir el benchmark con tablas reales en un entorno desechable y medir el p95 del endpoint completo (autenticación, red, `mergeSearchResults`) con carga representativa. Hasta entonces, #212 sigue en NO-GO.
+- **R1** A 50.000 pedidos por tenant el objetivo de 500 ms para G no está demostrado: local 123–286 ms, pero con el factor observado frente a Staging podría estar entre ≈ 0,4 y ≈ 1 s. Hace falta medir en un proyecto Supabase aislado con tablas persistentes. Si no se alcanza, otro change para el plan de la búsqueda (vista o RPC con `lower(columna) LIKE` sobre los índices trigram existentes, o columna normalizada) antes de prometer ese volumen. Hasta 15.000 pedidos por tenant la medida cumple con margen.
+- **R2** Falta medir el p95 del endpoint completo (autenticación, red, PostgREST, `mergeSearchResults`) con carga representativa; no es posible en el entorno aislado local. Hasta entonces #212 sigue en NO-GO.
+- **R4** La causa del cambio de plan que produjo los 39 s no está demostrada (E5); el riesgo de un plan con recorrido completo de `clients` existe mientras el embed no filtre por tenant.
 - **R3** Cambiar políticas de `orders` afecta a todas las lecturas de la tabla: la prueba SQL de equivalencia y el release gate completo en Staging son obligatorios antes de pedir Production.
 
 ## Migración (propuesta, sin aplicar)
