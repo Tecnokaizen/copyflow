@@ -62,9 +62,9 @@ begin
     st := gen_random_uuid();
     insert into public.order_statuses (id, tenant_id, name, code, active, sort_order, is_initial, is_ready, is_closed, is_cancelled)
       values (st, tids[i], 'Recibido', 'received', true, 1, true, false, false, false);
-    insert into public.clients (tenant_id, name, created_by) values (tids[i], 'Cliente phase80 t' || i || ' 1', ua), (tids[i], 'Cliente phase80 t' || i || ' 2', ua);
-    insert into public.orders (tenant_id, title, status_id, created_by)
-      values (tids[i], 'Pedido phase80 t' || i || ' 1', st, ua), (tids[i], 'Pedido phase80 t' || i || ' 2', st, ua), (tids[i], 'Pedido phase80 t' || i || ' 3', st, ua);
+    insert into public.clients (tenant_id, name) values (tids[i], 'Cliente phase80 t' || i || ' 1'), (tids[i], 'Cliente phase80 t' || i || ' 2');
+    insert into public.orders (tenant_id, title, status_id)
+      values (tids[i], 'Pedido phase80 t' || i || ' 1', st), (tids[i], 'Pedido phase80 t' || i || ' 2', st), (tids[i], 'Pedido phase80 t' || i || ' 3', st);
   end loop;
 
   insert into public.memberships (tenant_id, user_id, role, active) values
