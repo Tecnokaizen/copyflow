@@ -11,6 +11,7 @@ import { formatOrderMoney } from "@/lib/orders/money";
 import { resolveOrderStatusId } from "@/lib/orders/draft";
 import {
   canMutateOrderActions,
+  type PendingBalance,
 } from "@/lib/orders/lifecycle-ux";
 import { isOrderArchived } from "@/lib/orders/operational";
 import type {
@@ -162,7 +163,7 @@ export function OrderHeader({
   onQuickNote: (note: string) => Promise<void>;
   /** With Post-its, «Añadir nota» opens the Post-it composer instead. */
   onNoteRequest?: () => void;
-  onArchive: () => Promise<void>;
+  onArchive: (confirmPendingBalance?: boolean) => Promise<PendingBalance | null>;
   /** SUR4 (contract §5): names of the amounts. */
   labels?: OrderLabels;
   collection?: OrderCollection | null;

@@ -26,7 +26,11 @@ import {
 } from "@/components/orders/notes";
 import { OrderWorkSequence } from "@/components/orders/work-sequence";
 import { orderLabels } from "@/lib/orders/labels";
-import { canMutateOrderActions } from "@/lib/orders/lifecycle-ux";
+import {
+  UNARCHIVE_CONFIRM_COPY,
+  canMutateOrderActions,
+  canShowUnarchiveAction,
+} from "@/lib/orders/lifecycle-ux";
 import { isOrderArchived } from "@/lib/orders/operational";
 import type { Order } from "@/lib/orders/types";
 
@@ -40,6 +44,7 @@ export function buildOrderDetailModules(
   const {
     features,
     canWrite,
+    role,
     error,
     showCreated,
     saveMessage,
@@ -68,6 +73,7 @@ export function buildOrderDetailModules(
     clientDuplicate,
     clientFormInitial,
     draftTerminalConfirm,
+    unarchiveConfirm,
   } = ctl;
 
   // SUR4 (contract §5): SUR4's names only with order_custom_labels.
@@ -148,9 +154,23 @@ export function buildOrderDetailModules(
       {!canWrite ? (
         <p className="mb-4 text-sm text-muted-foreground">Solo lectura</p>
       ) : order && isOrderArchived(order) ? (
-        <p className="mb-4 text-sm text-muted-foreground">
-          Pedido archivado · solo consulta
-        </p>
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <p>Pedido archivado · solo consulta</p>
+          {canShowUnarchiveAction({
+            role,
+            canWrite,
+            archived_at: order.archived_at,
+          }) ? (
+            <button
+              type="button"
+              disabled={quickSaving}
+              onClick={() => ctl.setUnarchiveConfirm(true)}
+              className="gc-action min-h-11"
+            >
+              Desarchivar
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {error ? (
@@ -343,6 +363,22 @@ export function buildOrderDetailModules(
 
   const dialogs = (
     <>
+      {unarchiveConfirm ? (
+        <ConfirmDialog
+          title={UNARCHIVE_CONFIRM_COPY.title}
+          description={UNARCHIVE_CONFIRM_COPY.description}
+          confirmLabel={UNARCHIVE_CONFIRM_COPY.confirmLabel}
+          busy={quickSaving}
+          onCancel={() => {
+            if (quickSaving) return;
+            ctl.setUnarchiveConfirm(false);
+          }}
+          onConfirm={() =>
+            void ctl.unarchiveOrder().then(() => ctl.setUnarchiveConfirm(false))
+          }
+        />
+      ) : null}
+
       {draftTerminalConfirm ? (
         <ConfirmDialog
           title={draftTerminalConfirm.title}

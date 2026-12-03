@@ -13,9 +13,11 @@ import {
 import {
   ARCHIVE_CONFIRM_COPY,
   canShowArchiveAction,
+  pendingBalanceConfirmCopy,
   planStatusSave,
   type ConfirmCopy,
   type LifecycleStatusFlags,
+  type PendingBalance,
 } from "@/lib/orders/lifecycle-ux";
 import type { OrderOption, OrderStatus } from "@/lib/orders/types";
 
@@ -56,7 +58,7 @@ export function OrderQuickActions({
   onSaveNote: (note: string) => Promise<void>;
   /** SUR4 E6: with Post-its the button opens the Post-it composer instead. */
   onNoteRequest?: () => void;
-  onArchive: () => Promise<void>;
+  onArchive: (confirmPendingBalance?: boolean) => Promise<PendingBalance | null>;
   /** Order Detail Views V1: two columns on phones, same buttons. */
   compact?: boolean;
 }) {
@@ -69,6 +71,9 @@ export function OrderQuickActions({
     copy: ConfirmCopy;
   } | null>(null);
   const [archiveConfirm, setArchiveConfirm] = useState(false);
+  const [balanceConfirm, setBalanceConfirm] = useState<PendingBalance | null>(
+    null
+  );
 
   const showArchive = canShowArchiveAction({
     archived_at: archivedAt,
@@ -155,8 +160,15 @@ export function OrderQuickActions({
   }
 
   async function confirmArchive() {
-    await onArchive();
+    const pending = await onArchive();
     setArchiveConfirm(false);
+    // The server found an unpaid balance: ask once more, explicitly (ORD-03).
+    setBalanceConfirm(pending);
+  }
+
+  async function confirmArchiveWithBalance() {
+    await onArchive(true);
+    setBalanceConfirm(null);
   }
 
   return (
@@ -323,6 +335,20 @@ export function OrderQuickActions({
             setArchiveConfirm(false);
           }}
           onConfirm={() => void confirmArchive()}
+        />
+      ) : null}
+
+      {balanceConfirm ? (
+        <ConfirmDialog
+          title={pendingBalanceConfirmCopy(balanceConfirm).title}
+          description={pendingBalanceConfirmCopy(balanceConfirm).description}
+          confirmLabel={pendingBalanceConfirmCopy(balanceConfirm).confirmLabel}
+          busy={busy}
+          onCancel={() => {
+            if (busy) return;
+            setBalanceConfirm(null);
+          }}
+          onConfirm={() => void confirmArchiveWithBalance()}
         />
       ) : null}
     </>

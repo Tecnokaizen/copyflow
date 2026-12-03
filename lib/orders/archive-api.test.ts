@@ -30,7 +30,12 @@ describe("archiveOrderRpcArgs", () => {
     assert.deepEqual(archiveOrderRpcArgs(ORDER_ID, TENANT_A.id), {
       p_order_id: ORDER_ID,
       p_tenant_id: TENANT_A.id,
+      p_confirm_pending_balance: false,
     });
+  });
+
+  it("ORD-03. carries the explicit balance confirmation only when asked", () => {
+    assert.equal(archiveOrderRpcArgs(ORDER_ID, TENANT_A.id, true).p_confirm_pending_balance, true);
   });
 });
 
@@ -76,7 +81,7 @@ describe("executeArchiveOrder", () => {
       },
     });
     assert.deepEqual(calls, [
-      { p_order_id: ORDER_ID, p_tenant_id: TENANT_A.id },
+      { p_order_id: ORDER_ID, p_tenant_id: TENANT_A.id, p_confirm_pending_balance: false },
     ]);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body, {
@@ -137,6 +142,7 @@ describe("executeArchiveOrder", () => {
     assert.deepEqual(calls[0], {
       p_order_id: ORDER_ID,
       p_tenant_id: TENANT_A.id,
+      p_confirm_pending_balance: false,
     });
     assert.notEqual(calls[0]?.p_tenant_id, TENANT_B.id);
   });
@@ -213,8 +219,8 @@ describe("lifecycle API route security contracts", () => {
     "utf8"
   );
 
-  it("archive endpoint uses archive_order RPC and no direct UPDATE/service_role", () => {
-    assert.match(archiveRoute, /rpc\(\s*["']archive_order["']/);
+  it("archive endpoint uses archive_order_v2 RPC and no direct UPDATE/service_role", () => {
+    assert.match(archiveRoute, /rpc\(\s*["']archive_order_v2["']/);
     assert.match(archiveRoute, /executeArchiveOrder/);
     assert.equal(archiveRoute.includes('.from("orders").update'), false);
     assert.equal(archiveRoute.includes("service_role"), false);
@@ -235,5 +241,55 @@ describe("lifecycle API route security contracts", () => {
     assert.match(orderRoute, /executeChangeOrderStatus|mapLifecycleRpcError/);
     assert.equal(orderRoute.includes('.from("orders").update'), false);
     assert.equal(orderRoute.includes("service_role"), false);
+  });
+});
+
+describe("executeArchiveOrder pending balance (ORD-03)", () => {
+  const pending = { total: "100.00", collected: "40.00", pending: "60.00" };
+
+  it("answers 409 pending_balance with the amounts and no order", async () => {
+    const result = await executeArchiveOrder({
+      orderId: ORDER_ID,
+      context: staffContext,
+      archiveOrder: async () => ({ data: { pending_balance: pending, replay: false }, error: null }),
+    });
+    assert.equal(result.status, 409);
+    assert.deepEqual(result.body, {
+      error: "Order has an outstanding balance",
+      code: "pending_balance",
+      pending_balance: pending,
+    });
+  });
+
+  it("forwards the explicit confirmation to the RPC", async () => {
+    let received: unknown;
+    const result = await executeArchiveOrder({
+      orderId: ORDER_ID,
+      context: staffContext,
+      confirmPendingBalance: true,
+      archiveOrder: async (args) => {
+        received = args;
+        return { data: { order: { id: ORDER_ID }, replay: false }, error: null };
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual(received, {
+      p_order_id: ORDER_ID,
+      p_tenant_id: TENANT_A.id,
+      p_confirm_pending_balance: true,
+    });
+  });
+
+  it("does not confirm unless explicitly asked", async () => {
+    let received: { p_confirm_pending_balance?: boolean } | undefined;
+    await executeArchiveOrder({
+      orderId: ORDER_ID,
+      context: staffContext,
+      archiveOrder: async (args) => {
+        received = args;
+        return { data: { order: { id: ORDER_ID }, replay: false }, error: null };
+      },
+    });
+    assert.equal(received?.p_confirm_pending_balance, false);
   });
 });

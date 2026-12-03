@@ -5,11 +5,18 @@ export type ArchiveOrderContext = {
   user: { id: string };
 };
 
+export type PendingBalance = {
+  total: number | string;
+  collected: number | string;
+  pending: number | string;
+};
+
 export type ArchiveOrderRpcResult = {
   data:
     | {
         order?: unknown;
         replay?: boolean;
+        pending_balance?: PendingBalance;
       }
     | null;
   error: {
@@ -20,10 +27,15 @@ export type ArchiveOrderRpcResult = {
   } | null;
 };
 
-export function archiveOrderRpcArgs(orderId: string, tenantId: string) {
+export function archiveOrderRpcArgs(
+  orderId: string,
+  tenantId: string,
+  confirmPendingBalance = false
+) {
   return {
     p_order_id: orderId,
     p_tenant_id: tenantId,
+    p_confirm_pending_balance: confirmPendingBalance,
   };
 }
 
@@ -46,6 +58,8 @@ export function mapArchiveOrderSuccess(
 export async function executeArchiveOrder(input: {
   orderId: string;
   context: ArchiveOrderContext | null;
+  /** Explicit confirmation to archive an order with an outstanding balance (ORD-03). */
+  confirmPendingBalance?: boolean;
   archiveOrder: (
     args: ReturnType<typeof archiveOrderRpcArgs>
   ) => Promise<ArchiveOrderRpcResult>;
@@ -59,9 +73,21 @@ export async function executeArchiveOrder(input: {
 
   const args = archiveOrderRpcArgs(
     input.orderId,
-    input.context.tenant.id
+    input.context.tenant.id,
+    input.confirmPendingBalance === true
   );
   const { data, error } = await input.archiveOrder(args);
+
+  if (!error && data?.pending_balance) {
+    return {
+      status: 409,
+      body: {
+        error: "Order has an outstanding balance",
+        code: "pending_balance" as const,
+        pending_balance: data.pending_balance,
+      },
+    };
+  }
 
   if (error || !data || data.order == null) {
     return mapLifecycleRpcError(error, "Could not archive order");

@@ -36,6 +36,9 @@ import {
 } from "@/lib/orders/concurrency";
 import {
   archiveOrderPath,
+  pendingBalanceFromApiError,
+  unarchiveOrderPath,
+  type PendingBalance,
   canMutateOrderActions,
   isArchivedApiError,
   isStaleApiError,
@@ -172,6 +175,7 @@ export function useOrderWorkspace() {
   const [clientDuplicate, setClientDuplicate] =
     useState<ClientDuplicate | null>(null);
   const [confirmRemoveClient, setConfirmRemoveClient] = useState(false);
+  const [unarchiveConfirm, setUnarchiveConfirm] = useState(false);
   const [draftTerminalConfirm, setDraftTerminalConfirm] =
     useState<ConfirmCopy | null>(null);
   const draftTerminalConfirmedRef = useRef(false);
@@ -936,23 +940,34 @@ export function useOrderWorkspace() {
     });
   }
 
-  async function archiveOrder() {
-    if (!order || quickSaving) return;
+  /**
+   * Returns the pending balance when the server asks for confirmation (the
+   * order is not archived yet); null once the order is archived.
+   */
+  async function archiveOrder(
+    confirmPendingBalance = false
+  ): Promise<PendingBalance | null> {
+    if (!order || quickSaving) return null;
 
     setQuickSaving(true);
     setError(null);
     setSaveMessage(null);
 
     try {
-      const response = await fetch(archiveOrderPath(order.id), {
-        method: "PATCH",
-      });
+      const response = await fetch(
+        archiveOrderPath(order.id, confirmPendingBalance),
+        { method: "PATCH" }
+      );
       const result = await response.json();
       if (!response.ok) {
+        const pendingBalance = pendingBalanceFromApiError(result);
+        if (pendingBalance) {
+          return pendingBalance;
+        }
         if (isArchivedApiError(result)) {
           setQuickSaving(false);
           await recoverFromArchivedRace();
-          return;
+          return null;
         }
         throw new Error(
           parseLifecycleApiError(
@@ -976,11 +991,54 @@ export function useOrderWorkspace() {
       setSaveMessage(
         result.replay === true ? "Pedido ya archivado" : "Pedido archivado"
       );
+      return null;
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "No se pudo archivar el pedido"
       );
       throw err;
+    } finally {
+      setQuickSaving(false);
+    }
+  }
+
+  async function unarchiveOrder() {
+    if (!order || quickSaving) return;
+
+    setQuickSaving(true);
+    setError(null);
+    setSaveMessage(null);
+
+    try {
+      const response = await fetch(unarchiveOrderPath(order.id), {
+        method: "PATCH",
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          parseLifecycleApiError(
+            result,
+            result.error ?? "No se pudo desarchivar el pedido"
+          )
+        );
+      }
+
+      setOrder((current) => {
+        if (!current) {
+          return current;
+        }
+        return normalizeLoadedOrder(
+          mergeArchivedOrderResult(current, result.order)
+        );
+      });
+      await loadActivity();
+      setSaveMessage(
+        result.replay === true ? "El pedido no estaba archivado" : "Pedido desarchivado"
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo desarchivar el pedido"
+      );
     } finally {
       setQuickSaving(false);
     }
@@ -1268,6 +1326,8 @@ export function useOrderWorkspace() {
     setClientDuplicate,
     confirmRemoveClient,
     setConfirmRemoveClient,
+    unarchiveConfirm,
+    setUnarchiveConfirm,
     draftTerminalConfirm,
     setDraftTerminalConfirm,
     draftTerminalConfirmedRef,
@@ -1282,6 +1342,7 @@ export function useOrderWorkspace() {
     saveQuickAssignee,
     saveQuickNote,
     archiveOrder,
+    unarchiveOrder,
     closeClientUi,
     openEditClient,
     openCreateClient,
