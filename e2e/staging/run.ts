@@ -19,6 +19,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { r2BucketFromUrl, resolveStagingTarget } from "./guard";
 import { Harness, type Page } from "./harness";
+import { assertSearchControlsRan, isOpaqueSearchMiss, referenceNumber, resolveForeignOrderFixture, syntheticPhone } from "./orders-search";
 import { Redactor } from "./redact";
 import { requireSyntheticEmail, runId } from "./synthetic";
 
@@ -110,11 +111,13 @@ const state: {
   fileId?: string;
   receiptName: string;
   receiptId?: string;
+  phone: { stored: string; international: string };
 } = {
   clientName: `E2E Cliente ${id}`,
   orderTitle: `E2E Pedido ${id}`,
   fileName: `e2e-${id}.txt`,
   receiptName: `e2e-justificante-${id}.txt`,
+  phone: syntheticPhone(),
 };
 
 async function flowOrders(page: Page) {
@@ -142,6 +145,7 @@ async function flowOrders(page: Page) {
     await page.getByRole("button", { name: "Nuevo cliente" }).click();
     await page.getByLabel("Nombre *").fill(state.clientName);
     await page.getByLabel("Email", { exact: true }).fill(`e2e-client-${id.toLowerCase()}@example.com`);
+    await page.getByLabel("Teléfono", { exact: true }).fill(state.phone.stored);
     const created = observe(page.waitForResponse(isApi("POST", /^\/api\/clients$/)));
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     const body = await apiJson(await created, 200);
@@ -452,6 +456,99 @@ async function flowPayment(page: Page) {
   });
 }
 
+async function flowSearch(page: Page) {
+  const foreign = resolveForeignOrderFixture();
+  const checks: Record<string, unknown> = {};
+  const searchUi = () => page.getByRole("dialog", { name: "Buscar pedidos" });
+  const searchBox = () => searchUi().getByRole("combobox", { name: "Buscar pedidos" });
+  const navButton = () => page.getByRole("button", { name: "Buscar pedidos", exact: true });
+
+  /** Types in the open dialog and returns the API body of that exact query. */
+  const typeQuery = async (text: string) => {
+    const answered = observe(page.waitForResponse((response: { url(): string; request(): { method(): string } }) =>
+      isApi("GET", /^\/api\/orders\/search$/)(response) && new URL(response.url()).searchParams.get("q") === text));
+    await searchBox().fill(text);
+    return apiJson(await answered, 200) as Promise<{ results: { id: string; reference: string }[]; has_more: boolean }>;
+  };
+
+  await h.step("search opens with Ctrl+K from another screen", async () => {
+    await page.goto(`${target.baseUrl}/clients`);
+    await page.getByRole("heading", { level: 1, name: "Clientes" }).waitFor();
+    await navButton().waitFor();
+    await page.keyboard.press("Control+K");
+    await searchBox().waitFor();
+    assert.equal(new URL(page.url()).pathname, "/clients", "the shortcut does not navigate");
+  });
+
+  await h.step("search by exact reference, number, email and phone", async () => {
+    const byReference = await typeQuery(state.reference!);
+    assert.equal(byReference.results[0]?.reference, state.reference, "exact reference first");
+
+    const number = referenceNumber(state.reference!);
+    const byNumber = await typeQuery(number);
+    assert.equal(byNumber.results[0]?.reference, state.reference, "the number finds the reference first");
+
+    const byEmail = await typeQuery(`e2e-client-${id.toLowerCase()}`);
+    assert.ok(byEmail.results.some((r) => r.id === state.orderId), "email fragment finds the order");
+
+    const byPhone = await typeQuery(state.phone.stored);
+    assert.ok(byPhone.results.some((r) => r.id === state.orderId), "the stored phone finds the order");
+    const byInternational = await typeQuery(state.phone.international);
+    assert.ok(byInternational.results.some((r) => r.id === state.orderId), "+34 finds a national number");
+
+    const byTitle = await typeQuery(state.orderTitle);
+    assert.ok(byTitle.results.some((r) => r.id === state.orderId), "title finds the order");
+    await searchUi().getByRole("option").filter({ hasText: state.reference! }).first().waitFor();
+  });
+
+  await h.step("cross-tenant control: an order of another tenant is never found", async () => {
+    for (const text of [foreign.reference, foreign.title]) {
+      const body = await typeQuery(text);
+      assert.equal(isOpaqueSearchMiss(body, foreign), true, `"${text}" must return nothing of tenant ${foreign.tenantSlug}`);
+    }
+    checks.foreignOrderMissOpaque = true;
+    await searchUi().getByText(/No hay pedidos que coincidan/).waitFor();
+  });
+
+  await h.step("keyboard: Enter opens the highlighted order and closes the dialog", async () => {
+    await typeQuery(state.reference!);
+    await searchUi().getByRole("option").first().waitFor();
+    await page.keyboard.press("Enter");
+    await page.waitForURL((url: URL) => url.pathname === `/orders/${state.orderId}`);
+    await searchUi().waitFor({ state: "hidden" });
+  });
+
+  await h.step("Escape closes and focus returns to the Buscar button", async () => {
+    await navButton().click();
+    await searchBox().waitFor();
+    await page.keyboard.press("Escape");
+    await searchUi().waitFor({ state: "hidden" });
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement;
+      return { tag: el?.tagName, label: el?.getAttribute("aria-label") };
+    });
+    assert.deepEqual(focused, { tag: "BUTTON", label: "Buscar pedidos" });
+  });
+
+  await h.step("360 px: full-screen dialog, no horizontal scroll, result selectable", async () => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    try {
+      await page.goto(`${target.baseUrl}/clients`);
+      await navButton().click();
+      await typeQuery(state.reference!);
+      await searchUi().getByRole("option").first().waitFor();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `horizontal overflow of ${overflow}px`);
+      await searchUi().getByRole("option").first().click();
+      await page.waitForURL((url: URL) => url.pathname === `/orders/${state.orderId}`);
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
+  });
+
+  assertSearchControlsRan(checks);
+}
+
 async function main() {
   const results: FlowResult[] = [];
   let exitCode = 0;
@@ -459,7 +556,7 @@ async function main() {
   try {
     await h.start(process.env.PLAYWRIGHT_MODULE || "playwright");
     // files and payment both need the order from flow 1, not each other.
-    for (const [name, flow] of [["orders", flowOrders], ["files", flowFiles], ["payment", flowPayment]] as const) {
+    for (const [name, flow] of [["orders", flowOrders], ["files", flowFiles], ["payment", flowPayment], ["search", flowSearch]] as const) {
       if (name !== "orders" && results[0]?.status !== "passed") {
         results.push({ name, status: "skipped", ms: 0 });
         continue;

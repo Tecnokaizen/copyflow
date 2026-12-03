@@ -1,0 +1,93 @@
+name: Orders global search PostgREST gate
+
+# ORD-09…ORD-14 (add-global-order-search, task 1.1). Starts a real local Supabase
+# (Postgres + PostgREST behind the API gateway), rebuilds the schema from all
+# migrations and runs the exact reads of the search against it with user JWTs, so
+# `imatch`, the `client_search:clients()` embed and RLS are proven end to end. A
+# failure here stops the change: there is no RPC/migration fallback in scope.
+
+on:
+  pull_request:
+    paths:
+      - "lib/orders/global-search*"
+      - "app/api/orders/search/**"
+      - "supabase/migrations/**"
+      - "supabase/config.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/orders-search-postgrest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgrest-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_CLI_VERSION: 2.117.0
+      LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      ORDERS_SEARCH_REQUIRE: "1"
+    steps:
+      # supabase/config.toml binds fixed host ports (54320-54329) inside Linux's
+      # ephemeral range: reserve them before any outgoing traffic (see kiosk-supabase.yml).
+      - name: Reserve local Supabase ports from the ephemeral range
+        run: |
+          before="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
+          sudo sysctl -q -w net.ipv4.ip_local_reserved_ports="${before:+${before},}54320-54329"
+          after="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
+          echo "ip_local_reserved_ports after: '${after}'"
+          covered=false
+          IFS=, read -ra ranges <<< "${after}"
+          for r in "${ranges[@]}"; do
+            if [ "${r%-*}" -le 54322 ] && [ "${r#*-}" -ge 54321 ]; then covered=true; fi
+          done
+          if [ "${covered}" != true ]; then echo "::error::ports 54321-54322 are not reserved"; exit 1; fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      # Postgres, PostgREST and the gateway only: auth, storage, realtime, studio... are not needed.
+      - name: Start local Supabase (Postgres + PostgREST + gateway)
+        run: >-
+          npx supabase@${SUPABASE_CLI_VERSION} start
+          --exclude gotrue,realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Rebuild database from all migrations
+        run: npx supabase@${SUPABASE_CLI_VERSION} db reset --local --no-seed
+
+      - name: Wait for the REST gateway
+        run: |
+          npx supabase@${SUPABASE_CLI_VERSION} status -o env > /tmp/supabase-status.env 2>/dev/null || true
+          echo "status keys: $(sed -nE 's/^([A-Z_]+)=.*/\1/p' /tmp/supabase-status.env | tr '\n' ' ')"
+          value() { sed -nE "s/^$1=\"?([^\"]*)\"?$/\1/p" /tmp/supabase-status.env | head -n1; }
+          API_URL="$(value API_URL)"; API_URL="${API_URL:-http://127.0.0.1:54321}"
+          ANON_KEY="$(value ANON_KEY)"
+          # Local default of `supabase start` when the status does not print it (auth excluded).
+          JWT_SECRET="$(value JWT_SECRET)"; JWT_SECRET="${JWT_SECRET:-super-secret-jwt-token-with-at-least-32-characters-long}"
+          headers=()
+          if [ -n "${ANON_KEY}" ]; then headers=(-H "apikey: ${ANON_KEY}"); fi
+          for i in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "${headers[@]}" "${API_URL}/rest/v1/" || true)"
+            echo "attempt ${i}: ${code}"
+            if [ "${code}" = "200" ] || [ "${code}" = "401" ]; then break; fi
+            sleep 2
+          done
+          {
+            echo "ORDERS_SEARCH_REST_URL=${API_URL}"
+            echo "ORDERS_SEARCH_JWT_SECRET=${JWT_SECRET}"
+            if [ -n "${ANON_KEY}" ]; then echo "ORDERS_SEARCH_ANON_KEY=${ANON_KEY}"; fi
+          } >> "${GITHUB_ENV}"
+
+      - name: Run the PostgREST gate
+        run: npx tsx --test lib/orders/global-search.postgrest-harness.test.ts
+
+      - name: Stop local Supabase
+        if: always()
+        run: npx supabase@${SUPABASE_CLI_VERSION} stop --no-backup
