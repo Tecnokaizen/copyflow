@@ -20,6 +20,7 @@ import { INTERNAL_SUBSCRIPTION_CURRENT_CODE } from "@/lib/billing/internal-subsc
 import { classifySyncResult, heldSyncDetails } from "@/lib/billing/sync-result";
 import { notifyBillingReconciliation } from "@/lib/billing/reconciliation-alert";
 import { objectLivemodeMatchesEvent } from "@/lib/billing/webhook-mode";
+import { notifyDunningAfterSync } from "@/lib/billing/dunning/server";
 
 export type WebhookProcessResult = {
   status: "processed" | "ignored" | "failed";
@@ -266,6 +267,10 @@ async function syncSubscriptionFromStripe(input: {
       };
     }
   }
+
+  // BIL-18: impago or service restored notice when due. Never changes the
+  // outcome; with enforcement off the database reserves nothing.
+  await notifyDunningAfterSync(tenantResolve.tenantId);
 
   return { status: "processed" };
 }

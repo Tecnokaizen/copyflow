@@ -13,6 +13,12 @@ import {
   isTenantAppExemptPath,
   resolveInactiveTenantState,
 } from "@/lib/tenant/inactive-gate";
+import { resolveBillingAccessForSlug } from "@/lib/billing/dunning/access-read";
+import {
+  billingRestrictedBody,
+  needsBillingAccessCheck,
+  shouldBlockMutation,
+} from "@/lib/billing/dunning/guard";
 import { type NextRequest, NextResponse } from "next/server";
 
 function isKioskPagePath(pathname: string) {
@@ -89,6 +95,49 @@ export async function proxy(request: NextRequest) {
       } catch (error) {
         console.error("[proxy] inactive tenant gate failed", { error });
       }
+    }
+  }
+
+  // Restricted mode (BIL-11, add-subscription-dunning-and-recovery): only API
+  // mutations of operational routes on a tenant host read the billing access
+  // state. With billing_private.dunning_settings.enforcement_enabled = false
+  // nothing is blocked; an unreadable state never blocks (OQ-10).
+  if (
+    hasEnvVars &&
+    hostClassification.status === "tenant" &&
+    needsBillingAccessCheck(request.method, request.nextUrl.pathname) &&
+    session.response.status >= 200 &&
+    session.response.status < 400
+  ) {
+    try {
+      const supabase = createServerClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+        {
+          cookies: {
+            getAll() {
+              return session.getAll();
+            },
+            setAll(cookiesToSet, headers) {
+              session.setAll(cookiesToSet, headers);
+            },
+          },
+        }
+      );
+      const read = await resolveBillingAccessForSlug(supabase, hostClassification.slug);
+      if (
+        read.status === "ok" &&
+        shouldBlockMutation(read.access, request.method, request.nextUrl.pathname)
+      ) {
+        const blocked = NextResponse.json(billingRestrictedBody(), {
+          status: 402,
+          headers: { "cache-control": "private, no-store" },
+        });
+        session.applyTo(blocked);
+        return blocked;
+      }
+    } catch (error) {
+      console.error("[proxy] billing access gate failed", { error });
     }
   }
 
