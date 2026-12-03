@@ -188,6 +188,11 @@ jobs:
           bash supabase/tests/phase71_invitation_issue_concurrency.sh "${LOCAL_DB_URL}"
           echo "::endgroup::"
 
+      # Last step that touches the database: it resets to the state before the
+      # SCY-10 migration, so every suite above must already have run.
+      - name: SCY-10 migration cycle (negative preconditions, apply, rollback, reapply)
+        run: bash supabase/tests/phase80_orders_clients_select_active_tenant_ids_cycle.sh "${LOCAL_DB_URL}"
+
       - name: Stop local Supabase
         if: always()
         run: npx supabase@${SUPABASE_CLI_VERSION} stop --no-backup

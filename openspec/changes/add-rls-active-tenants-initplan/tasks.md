@@ -13,18 +13,24 @@
 
 ## 3. Migración (requiere autorización independiente para Production)
 
-- [x] 3.1 Crear `supabase/migrations/20261204130000_orders_clients_select_active_tenant_ids_v1.sql` (función, grants, dos políticas) según `design.md` (implementada; sin aplicar en Staging ni Production)
-- [x] 3.2 Crear el script de rollback en `supabase/rollbacks/` (probado en el entorno aislado local)
+- [x] 3.1 Crear `supabase/migrations/20261204130000_orders_clients_select_active_tenant_ids_v1.sql` (función, grants, dos políticas) según `design.md`: implementada; sin aplicar en Staging ni Production
+- [x] 3.2 Crear el script de rollback en `supabase/rollbacks/`
+- [x] 3.3 (SDD-046) Precondiciones seguras frente a NULL: política inexistente, `USING` nulo o definición distinta abortan sin cambios (D8): implementado
+- [x] 3.4 (SDD-046) `CREATE FUNCTION` sin `OR REPLACE`, precondición de función inexistente y poscondiciones de propietario, `SECURITY DEFINER`, `STABLE`, `search_path` y ACL efectiva (D9): implementado
+- [x] 3.5 (SDD-046) Rollback con precondición y poscondición, y tratamiento documentado del historial de migraciones (D10): implementado
 
 ## 4. Pruebas
 
-- [x] 4.1a Equivalencia en el entorno aislado: miembro activo, membresía inactiva, tenant inactivo, sin membresía, varios tenants, sin sesión, revocación de membresía y de tenant (E2)
-- [x] 4.1 Prueba SQL de equivalencia como `supabase/tests/phase80_orders_clients_select_active_tenant_ids.sql`, registrada en el job Database del release gate (SCY-10). Verificada en CI sobre el esquema completo (SHA `cb95c38`, job Database verde); no aplicada en Staging ni Production
-- [x] 4.2 Prueba de que `anon` no puede ejecutar `active_tenant_ids()` y de que la función tiene `search_path` vacío (SCY-05, SCY-10): bloque 5 de phase80 e invariantes de seguridad del release gate, verdes en CI (SHA `cb95c38`)
-- [x] 4.3a `EXPLAIN` en el entorno aislado: `InitPlan` con `tenant_id = ANY($n)`, 1.423 buffers frente a 35.688 (E1)
-- [x] 4.3 `EXPLAIN` con `InitPlan` dentro de phase80 sobre el esquema completo en CI (SCY-10)
+- [x] 4.1a Equivalencia en el entorno aislado local: miembro activo, membresía inactiva, tenant inactivo, sin membresía, varios tenants, sin sesión, revocación de membresía y de tenant (E2)
+- [x] 4.3a `EXPLAIN` en el entorno aislado local: `InitPlan` con `tenant_id = ANY($n)`, 1.423 buffers frente a 35.688 (E1)
+- [ ] 4.1 Prueba SQL phase80 (equivalencia, aislamiento, revocación, permisos, alcance, InitPlan) en el job Database sobre el esquema completo (SCY-10): implementada; verificación pendiente del run de CI del SHA final
+- [ ] 4.2 Propietario, `SECURITY DEFINER`, `STABLE`, `search_path` y ACL efectiva de `active_tenant_ids()` (phase80 e invariantes del release gate): implementada; verificación pendiente de CI
+- [ ] 4.3 `EXPLAIN` con `InitPlan` dentro de phase80 sobre el esquema completo: implementado; verificación pendiente de CI
+- [ ] 4.5 (SDD-046) Pruebas negativas de la migración (política inexistente, `USING` nulo, definición distinta, roles distintos, comando distinto, función y sobrecarga preexistentes, fallo a mitad de transacción) sin cambios parciales: implementadas en `phase80_..._cycle.sh`; verificación pendiente de CI
+- [ ] 4.6 (SDD-046) Ciclo en CI sobre el esquema completo: originales, migración, phase80, rollback con restauración exacta y función ausente, reaplicación, phase80, y comparación de las definiciones completas de las políticas de escritura: implementado; verificación pendiente de CI
+- [ ] 4.7 (SDD-046) Historial de migraciones en una base desechable (`migration up`, `migration repair --status reverted`, `migration up`): implementado en el ciclo; verificación pendiente de CI
 - [ ] 4.3b Repetir el `EXPLAIN` en Staging con la migración aplicada (requiere aplicarla; pendiente de autorización)
-- [ ] 4.4 Ejecutar el release gate completo y registrar la evidencia en `docs/sdd-baseline/evidence/platform-security.md`
+- [ ] 4.4 Ejecutar el release gate completo sobre el SHA final y registrar la evidencia en `docs/sdd-baseline/evidence/platform-security.md` y en `evidence/trazabilidad.md`
 
 ## 5. Promoción
 

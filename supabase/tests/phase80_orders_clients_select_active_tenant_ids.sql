@@ -161,6 +161,13 @@ begin
   perform pg_temp.ok((select p.prosecdef and p.provolatile = 's' from pg_proc p where p.oid = 'public.active_tenant_ids()'::regprocedure), 'SECURITY DEFINER y STABLE');
   perform pg_temp.ok((select 'search_path=""' = any (p.proconfig) from pg_proc p where p.oid = 'public.active_tenant_ids()'::regprocedure), 'search_path vacío');
   perform pg_temp.ok(not exists (select 1 from pg_proc p where p.oid = 'public.active_tenant_ids()'::regprocedure and p.proacl::text ~ '(^|[{,])=X'), 'sin EXECUTE para PUBLIC');
+  perform pg_temp.ok((select pg_get_userbyid(p.proowner) = 'postgres' from pg_proc p where p.oid = 'public.active_tenant_ids()'::regprocedure), 'propietario postgres');
+  perform pg_temp.ok((select coalesce(p.proconfig, '{}') = array['search_path=""'] from pg_proc p where p.oid = 'public.active_tenant_ids()'::regprocedure), 'sin otra configuración que search_path vacío');
+  perform pg_temp.ok((select array_agg(g.grantee order by g.grantee) = array['authenticated', 'postgres', 'service_role']
+    from (select distinct case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee)::text end as grantee
+          from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+          where p.oid = 'public.active_tenant_ids()'::regprocedure and a.privilege_type = 'EXECUTE') g),
+    'ACL efectiva: EXECUTE solo para authenticated, postgres y service_role');
 
   -- 6. anon no lee orders ni clients.
   raised := false;
