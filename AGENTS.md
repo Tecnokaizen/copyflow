@@ -19,4 +19,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Comportamiento sospechoso no es requisito: va a `docs/sdd-baseline/open-questions.md`.
 - No hay autorización general de merge a `main`. M-A (solo `openspec/**`, `docs/**`, agentes, CI): CI verde y revisión del arquitecto. M-B (runtime de bajo riesgo sin migración): solo dentro de un bloque de trabajo autorizado por Ruben, con aprobación arquitectónica, CI verde y validación proporcional al riesgo. Billing, Stripe Live, derechos efectivos, autenticación, tenancy, RLS, secretos, infraestructura y migraciones de Production exigen autorización expresa de Ruben; aprobar un change no la implica.
 - Si tu change comparte dependencias, ficheros o migraciones con otro carril, declararlo en la PR (campo «Solapes») y esperar el orden que fije el arquitecto.
+- **Sincronización bidireccional código ↔ spec (regla permanente).** Toda modificación del código que altere comportamiento funcional, reglas de negocio, contratos, restricciones o decisiones técnicas mantiene sincronizados los artefactos de OpenSpec en la misma PR:
+  - requisitos y escenarios afectados; `design.md` cuando cambie una decisión técnica; `tasks.md` conforme a la ejecución real;
+  - pruebas y matrices de evidencias, con la trazabilidad requisito → código → prueba;
+  - no archivar un change con tareas obligatorias pendientes; al archivar, sincronizar los deltas con `openspec/specs/`;
+  - ejecutar `npm run spec:validate` y `npm run spec:drift`, y comprobar de forma explícita la correspondencia semántica entre código y especificación: la validación estructural de OpenSpec no la garantiza;
+  - las correcciones puramente internas que no alteren comportamiento no requieren inventar nuevos requisitos;
+  - ninguna PR funcional se considera terminada mientras su implementación y su especificación diverjan.
+- Mantener diferenciados los estados **implementado** (código en una rama o en `main`), **verificado** (evidencia registrada en la matriz) y **desplegado** (comprobado en el entorno); una evidencia pendiente no se registra como realizada.
 - Antes de abrir PR: `npm run spec:validate`.
