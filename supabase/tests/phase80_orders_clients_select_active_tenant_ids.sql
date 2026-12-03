@@ -65,8 +65,8 @@ begin
 
   insert into public.memberships (tenant_id, user_id, role, active) values
     (t1, ua, 'staff', true),
-    (t1, ub, 'owner', true), (t2, ub, 'owner', true), (t3, ub, 'owner', false), (t4, ub, 'owner', true),
-    (t1, ud, 'staff', false);
+    (t1, ub, 'owner', true), (t2, ub, 'owner', true), (t3, ub, 'owner', true), (t4, ub, 'owner', true),
+    (t1, ud, 'staff', true);
 
   -- Los triggers de actividad exigen sesión: los datos se crean como ub (propietario de los cuatro tenants).
   perform pg_temp.as_user(ub);
@@ -77,7 +77,9 @@ begin
     insert into public.orders (tenant_id, title, status_id, created_by)
       values (tids[i], 'Pedido phase80 t' || i || ' 1', st, ub), (tids[i], 'Pedido phase80 t' || i || ' 2', st, ub), (tids[i], 'Pedido phase80 t' || i || ' 3', st, ub);
   end loop;
-  -- t3: membresía de ub inactiva; t4: tenant inactivo; ud: membresía inactiva en t1 (creadas así arriba).
+  -- t3: membresía de ub inactiva; t4: tenant inactivo; ud: membresía inactiva en t1.
+  update public.memberships set active = false where tenant_id = t3 and user_id = ub;
+  update public.memberships set active = false where tenant_id = t1 and user_id = ud;
   update public.tenants set active = false where id = t4;
   perform pg_temp.as_user(null);
 
