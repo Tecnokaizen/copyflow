@@ -10,7 +10,7 @@
 1. **Trabajo programado, no un evento nuevo del webhook.** Procesar `checkout.session.expired` obligaría a añadir el evento al endpoint en el panel de Stripe (cambio de configuración de Stripe) y no cubre los intentos que ya están vencidos. Un trabajo cubre ambos casos y no toca Stripe. Capa: BD (función) + ruta API protegida.
 2. **Función de servicio `expire_abandoned_checkout_attempts_v1(p_limit int)`.** `SECURITY DEFINER`, `search_path` vacío, `EXECUTE` solo para `service_role`; reutiliza exactamente el criterio de la preparación de checkout (misma gracia) y limita el lote para no bloquear la tabla. Devuelve el número de intentos caducados y el conteo del informe.
 3. **No llama a Stripe.** La sesión de Checkout expira por sí sola en Stripe; el job solo alinea el estado local.
-4. **Altas pendientes: informar, no actuar.** Borrar un tenant pendiente o liberar su slug es retención de datos de clientes (N2) y hoy no hay ninguno; el informe permite ver el volumen antes de decidirlo. Si se liberase un slug, usaría el procedimiento de `add-tenant-slug-immutability`, no un `UPDATE`.
+4. **Altas pendientes: conservar 30 días e informar, sin borrar (D-12, SDD-038).** El tenant `pending_billing` de un checkout abandonado se conserva con su slug reservado durante 30 días (parámetro `p_pending_days`, 30 por defecto en la función y en la ruta). Pasado ese plazo solo se cuenta en el informe: no hay borrado automático, desactivación ni liberación del slug. Una eliminación posterior es manual y autorizada; si se liberase un slug, usaría el procedimiento de `add-tenant-slug-immutability`, no un `UPDATE`.
 5. **Cron.** Una entrada nueva en `vercel.json` y una ruta bajo `/api/internal/billing/` con el mismo control de `CRON_SECRET` y comparación en tiempo constante que la ruta existente.
 
 ## Orden de migración
@@ -19,5 +19,6 @@ Una migración aditiva con la función. Después la ruta y la entrada de cron. S
 
 ## Riesgos y preguntas abiertas
 
-- Umbral de altas pendientes: valor por defecto propuesto 7 días, a confirmar.
-- Periodicidad del cron: diaria, a confirmar.
+- Umbral de retención: 30 días, aprobado por Ruben (D-12). La implementación en borrador (#207) tenía 7 días por defecto y se alinea a 30.
+- Periodicidad del cron: diaria (03:30 UTC en #207); el alta en `vercel.json` es infraestructura y exige autorización expresa.
+- Decisión comercial aprobada: D-12 (SDD-038, 02/12/2026). No sustituye la autorización de la migración, de `vercel.json` ni del merge.
