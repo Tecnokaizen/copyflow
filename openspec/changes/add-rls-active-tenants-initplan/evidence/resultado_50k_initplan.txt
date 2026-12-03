@@ -1,0 +1,24 @@
+ orders | clients | orders_size | clients_size 
+--------+---------+-------------+--------------
+ 250000 |  225000 | 225 MB      | 155 MB
+(1 row)
+
+ERROR:  canceling statement due to statement timeout
+CONTEXT:  SQL function "is_active_tenant_member" during startup
+SQL function "is_tenant_member" statement 1
+SQL statement "select count(*) from (select o.id, o.reference, o.title, o.due_at, o.created_at, o.archived_at, (select c.name from public.clients c where c.id = o.client_id) from public.orders o left join lateral (select c2.id from public.clients c2 where c2.id=o.client_id and (c2.name ~* '.*calendario.*' or c2.company_name ~* '.*calendario.*' or c2.contact_name ~* '.*calendario.*' or c2.email ~* '.*calendario.*')) cs on true where o.tenant_id='00000000-0000-0000-0000-000000000001' and (o.reference ~* '.*calendario.*' or o.title ~* '.*calendario.*' or cs.id is not null) order by o.due_at desc nulls last, o.created_at desc, o.id limit 21) s"
+PL/pgSQL function inline_code_block line 16 at EXECUTE
+                          ->  Bitmap Index Scan on orders_created_at_idx (actual rows=50000 loops=1)
+                    ->  Index Scan using clients_pkey on clients c2 (actual rows=0 loops=50000)
+          ->  Index Scan using clients_pkey on clients c (actual rows=1 loops=21)
+Execution Time: 5500.859 ms
+NOTICE:  INITPLAN n=50000 por tenant, 5 tenants, 10 reps
+P: filas=1 p50=53.9 ms p95=72.9 ms max=74.1 ms
+G común (garcia): filas=21 p50=151.1 ms p95=186.9 ms max=191.0 ms
+G medio (calendario): filas=21 p50=186.8 ms p95=285.9 ms max=289.3 ms
+G raro (zxqv): filas=0 p50=123.3 ms p95=144.9 ms max=148.3 ms
+
+                          ->  Bitmap Index Scan on orders_created_at_idx (actual rows=50000 loops=1)
+                          ->  Seq Scan on clients c2 (actual rows=9000 loops=1)
+          ->  Index Scan using clients_pkey on clients c (actual rows=1 loops=21)
+Execution Time: 151.597 ms

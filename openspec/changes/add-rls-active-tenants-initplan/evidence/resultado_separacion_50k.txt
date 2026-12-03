@@ -1,0 +1,8 @@
+# Separación de G en pedidos (ord) y clientes (cli); política InitPlan; 50.000 pedidos por tenant; 10 repeticiones; p50 en ms
+# comb = lectura general actual (embed de clientes con OR); comb2 = comb con filtro de tenant en el embed; cli2 = clientes con filtro de tenant
+término          comb   comb2   ord    cli    cli2   equivalencia top-21 (fusión ord+cli == comb)
+garcia           164    161     63     164    145    t
+calendario       192    190     88     181    113    t
+zxqv             117    106     45     82     53     t
+contacto lopez   248    243     71     169    151    t
+# primera pasada (comb / ord / cli): garcia 144/44/141; calendario 191/67/133; zxqv 122/37/81; empresa 179/59/178; t1-0001 176/71/108; contacto lopez 251/72/181; 5@ejemplo1 216/67/161. Equivalencia true en los 7 términos.

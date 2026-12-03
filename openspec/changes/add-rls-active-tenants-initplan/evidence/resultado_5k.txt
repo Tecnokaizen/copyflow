@@ -1,0 +1,25 @@
+ orders | clients | orders_size | clients_size 
+--------+---------+-------------+--------------
+  25000 |   22500 | 23 MB       | 31 MB
+(1 row)
+
+NOTICE:  CURRENT n=5000 por tenant, 5 tenants, 20 reps
+P: filas=1 p50=249.0 ms p95=288.1 ms max=294.4 ms
+G común (garcia): filas=21 p50=539.2 ms p95=576.9 ms max=611.2 ms
+G medio (calendario): filas=21 p50=563.9 ms p95=656.4 ms max=667.9 ms
+G raro (zxqv): filas=0 p50=507.6 ms p95=591.5 ms max=594.6 ms
+
+                          ->  Bitmap Index Scan on orders_created_at_idx (actual rows=5000 loops=1)
+                    ->  Index Scan using clients_pkey on clients c2 (actual rows=0 loops=5000)
+          ->  Index Scan using clients_pkey on clients c (actual rows=1 loops=21)
+Execution Time: 582.527 ms
+NOTICE:  INITPLAN n=5000 por tenant, 5 tenants, 20 reps
+P: filas=1 p50=4.8 ms p95=6.0 ms max=7.2 ms
+G común (garcia): filas=21 p50=14.6 ms p95=16.7 ms max=16.9 ms
+G medio (calendario): filas=21 p50=19.1 ms p95=21.7 ms max=23.6 ms
+G raro (zxqv): filas=0 p50=13.7 ms p95=19.4 ms max=23.5 ms
+
+                          ->  Bitmap Index Scan on orders_created_at_idx (actual rows=5000 loops=1)
+                          ->  Seq Scan on clients c2 (actual rows=900 loops=1)
+          ->  Index Scan using clients_pkey on clients c (actual rows=1 loops=21)
+Execution Time: 21.987 ms
