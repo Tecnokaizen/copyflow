@@ -1,0 +1,41 @@
+# Evidencia del ciclo de migración, pruebas negativas y rollback (SDD-046)
+
+Origen: job Database del *Release gate*, [run 47203962106](https://github.com/Tecnokaizen/copyflow/actions/runs/47203962106/job/144602902632), workflow `pull_request` de #218.
+
+- Head probado: `02c284a24c96337255092ae6be3e054baa3bf0c8` (rama `sdd/add-rls-active-tenants-initplan`).
+- Base: `8bd38ca454407edc6ce0f73e9c3863ae97092a7a` (`main`).
+- Commit de merge temporal que ejecutó el CI (`refs/pull/218/merge`): `674627eddf7426fecdb0da84143f45eaab070588`, «Merge 02c284a… into 8bd38ca…».
+- Esquema: el completo de GESTCOPY (todas las migraciones, `supabase db reset --version 20261129220000` = la migración inmediatamente anterior), pila local de Supabase 2.117.0. No se tocó Staging ni Production.
+- Es un extracto de las líneas `SCY10-*` del log (marcas de tiempo retiradas); el script es `supabase/tests/phase80_orders_clients_select_active_tenant_ids_cycle.sh`.
+
+Comprobación de detección (ensayo local, base PostgreSQL 16 aislada con el esquema reducido): la versión anterior de la migración (`cf60226`, comparación `<>` y `CREATE OR REPLACE`) **no abortaba** con `USING` nulo ni con una función `active_tenant_ids` preexistente; la versión corregida aborta en ambos casos.
+
+```
+SCY10-CYCLE: base migration 20261204130000; previous migration 20261129220000
+SCY10-CYCLE: original definitions captured (6 policies, function absent)
+policy|clients|clients_insert_operator|t|{authenticated}|a|<NULL>|has_tenant_role(tenant_id, ARRAY['owner'::text, 'admin'::text, 'manager'::text, 'staff'::text])
+policy|clients|clients_select_member|t|{authenticated}|r|is_tenant_member(tenant_id)|<NULL>
+policy|clients|clients_update_operator|t|{authenticated}|w|has_tenant_role(tenant_id, ARRAY['owner'::text, 'admin'::text, 'manager'::text, 'staff'::text])|has_tenant_role(tenant_id, ARRAY['owner'::text, 'admin'::text, 'manager'::t
+policy|orders|orders_insert_operator|t|{authenticated}|a|<NULL>|has_tenant_role(tenant_id, ARRAY['owner'::text, 'admin'::text, 'manager'::text, 'staff'::text])
+policy|orders|orders_select_member|t|{authenticated}|r|is_tenant_member(tenant_id)|<NULL>
+policy|orders|orders_update_operator|t|{authenticated}|w|has_tenant_role(tenant_id, ARRAY['owner'::text, 'admin'::text, 'manager'::text, 'staff'::text])|has_tenant_role(tenant_id, ARRAY['owner'::text, 'admin'::text, 'manager'::tex
+SCY10-NEGATIVE missing-orders-policy: aborted (ERROR:  SCY-10 precondition: policy orders_select_member not found on public.orders); no partial changes; original restored
+SCY10-NEGATIVE missing-clients-policy: aborted (ERROR:  SCY-10 precondition: policy clients_select_member not found on public.clients); no partial changes; original restored
+SCY10-NEGATIVE null-using-orders: aborted (ERROR:  SCY-10 precondition: policy orders_select_member has no USING expression); no partial changes; original restored
+SCY10-NEGATIVE different-definition-orders: aborted (ERROR:  SCY-10 precondition: unexpected definition of orders_select_member: true); no partial changes; original restored
+SCY10-NEGATIVE different-definition-clients: aborted (ERROR:  SCY-10 precondition: unexpected definition of clients_select_member: is_active_tenant_member(tenant_id)); no partial changes; original restored
+SCY10-NEGATIVE different-roles-clients: aborted (ERROR:  SCY-10 precondition: unexpected command/type/roles of clients_select_member (cmd=SELECT, permissive=PERMISSIVE, roles={public}, with_check=<nu); no partial changes; original restored
+SCY10-NEGATIVE different-command-orders: aborted (ERROR:  SCY-10 precondition: unexpected command/type/roles of orders_select_member (cmd=ALL, permissive=PERMISSIVE, roles={authenticated}, with_check=); no partial changes; original restored
+SCY10-NEGATIVE preexisting-function: aborted (ERROR:  SCY-10 precondition: a function public.active_tenant_ids already exists); no partial changes; original restored
+SCY10-NEGATIVE preexisting-overload: aborted (ERROR:  SCY-10 precondition: a function public.active_tenant_ids already exists); no partial changes; original restored
+SCY10-NEGATIVE lock-timeout-midway: aborted (psql:supabase/migrations/20261204130000_orders_clients_select_active_tenant_ids_v1.sql:79: ERROR:  canceling statement d); function created and orders policy altered inside the transaction were rolled back; original state intact
+SCY10-CYCLE: migration applied via 'migration up' (history 20261204130000=1): only orders_select_member and clients_select_member changed; the other policies (full USING/WITH CHECK), is_tenant_member, is_active_tenant_member and RLS flags are identical
+policy|clients|clients_select_member|t|{authenticated}|r|(tenant_id = ANY (( SELECT active_tenant_ids() AS active_tenant_ids)::uuid[]))|<NULL>
+policy|orders|orders_select_member|t|{authenticated}|r|(tenant_id = ANY (( SELECT active_tenant_ids() AS active_tenant_ids)::uuid[]))|<NULL>
+SCY10-CYCLE: phase80 OK (after migration)
+SCY10-CYCLE: rollback + repair: definitions identical to the originals (all policies, USING and WITH CHECK), function absent, history 20261204130000=0
+SCY10-NEGATIVE second-rollback: aborted (ERROR:  SCY-10 rollback precondition: public.active_tenant_ids() does not exist; nothing to roll back); no changes
+SCY10-CYCLE: reapplied via 'migration up' (history 20261204130000=1): state identical to the first application
+SCY10-CYCLE: phase80 OK (after reapplication)
+SCY10-CYCLE: PASS
+```
