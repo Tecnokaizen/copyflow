@@ -1,7 +1,7 @@
 // Test/evidence only. Never imported by production code.
 // SUR4 E4: an order row that also carries every field the receipt must never
 // print, with the witness texts of contract §10.
-import { collectionAmounts } from "@/lib/print/work-sheet-rules";
+import { validateReceiptAmounts, type ReceiptAmounts } from "@/lib/print/receipt-amounts";
 
 export const ALL_WITNESSES = [
   "TESTIGO-NOTAS-PEDIDO",
@@ -50,15 +50,23 @@ export function witnessOrder() {
 
 export const witnessCollection = {
   ok: true,
-  total_amount: "1250.00",
-  paid_amount: "250.00",
-  pending_amount: "1000.00",
+  // Case SUR4-0217 (02/12/2026), without personal data: 643,72 − 540,87.
+  total_amount: "643.72",
+  paid_amount: "540.87",
+  pending_amount: "102.85",
   payments: [{ id: "p", payment_method: "TESTIGO-COBRO", void_reason: "TESTIGO-COBRO", receipt: { original_name: "TESTIGO-COBRO.pdf" } }],
 };
 
+/** Validated like production does; throws if the fixture ever stops being valid. */
+export function receiptAmounts(raw: unknown = witnessCollection): ReceiptAmounts {
+  const result = validateReceiptAmounts(raw);
+  if (result.status !== "ok") throw new Error(`fixture amounts invalid: ${result.reason}`);
+  return result.amounts;
+}
+
 export const baseInput = {
   customLabels: false,
-  amounts: collectionAmounts(witnessCollection),
+  amounts: receiptAmounts(),
   businessName: "Taller Norte",
   brandColor: "#0f3d2e",
   footer: "<p>Taller Norte · Calle Mayor 1 · 910 000 000</p>",

@@ -99,7 +99,10 @@ export type CustomerReceiptModel = {
   footer: string;
   printedAt: string;
   client: PrintFact[];
+  /** FIN-05/06: two rows only (total, paid on account); the balance is `balance`. */
   amounts: PrintFact[];
+  /** FIN-06: the highlighted «FALTA POR PAGAR» block, printed once. */
+  balance: { label: string; value: string; note: string };
   dates: PrintFact[];
   pickup: PrintFact | null;
   descriptionTitle: string;

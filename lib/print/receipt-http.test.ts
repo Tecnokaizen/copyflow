@@ -5,6 +5,7 @@ import ts from "typescript";
 
 import { isUuid } from "../team/payload";
 import { receiptFilename } from "./receipt";
+import { assertAmountsUnavailablePage } from "./receipt-http-assertions";
 
 const ORDER_ID = "6f1c2f8e-1b2a-4c3d-9e4f-0a1b2c3d4e5f";
 const PDF = Buffer.from("%PDF-1.7 fake receipt");
@@ -12,6 +13,7 @@ const PDF = Buffer.from("%PDF-1.7 fake receipt");
 type Options = {
   denied?: 401 | 403 | 503;
   missing?: boolean;
+  amountsUnavailable?: boolean;
   renderFails?: boolean;
   reference?: string;
 };
@@ -41,6 +43,7 @@ function route(options: Options = {}) {
       loadCustomerReceipt: async (...args: unknown[]) => {
         calls.push({ name: "loadCustomerReceipt", args });
         if (options.missing) return { status: "not_found" };
+        if (options.amountsUnavailable) return { status: "amounts_unavailable" };
         const reference = options.reference ?? "S4C-0020";
         return {
           status: "ok",
@@ -153,6 +156,14 @@ describe("GET /api/orders/[id]/receipt (SUR4 E4)", () => {
     const body = JSON.stringify(await response.json());
     assert.equal(body.includes("/var/task"), false);
     assert.equal(response.headers.get("Cache-Control")?.startsWith("private, no-store"), true);
+  });
+
+  it("FIN-07 answers 503 HTML, not cached, without reading the logo or rendering, when the amounts are unavailable", async () => {
+    const h = route({ amountsUnavailable: true });
+    const response = await h.get();
+    assert.equal(response.status, 503);
+    assertAmountsUnavailablePage(response, await response.text());
+    assert.deepEqual(h.calls.map((call) => call.name), ["requireCurrentAccess", "loadCustomerReceipt"]);
   });
 
   it("is covered by the release gate guard list and never uses the service role", () => {

@@ -4,7 +4,7 @@ import { PDFDocument } from "pdf-lib";
 
 import { customerReceiptModel, type CustomerReceiptSource } from "@/lib/print/receipt";
 import { drawnLines } from "@/lib/quotes/pdf/pdf-inspect";
-import { ALL_WITNESSES, baseInput, PRIVATE, witnessOrder } from "./fixture";
+import { ALL_WITNESSES, baseInput, PRIVATE, receiptAmounts, witnessOrder } from "./fixture";
 import { renderCustomerReceiptPdf } from "./render";
 
 describe("customer receipt PDF (E4)", () => {
@@ -16,12 +16,88 @@ describe("customer receipt PDF (E4)", () => {
     assert.equal(pdf.getTitle(), "Resguardo S4C-0020");
     const text = pdf.getPages().flatMap((page) => drawnLines(pdf, page).map((line) => line.text)).join("\n");
     for (const expected of ["RESGUARDO", "S4C-0020", "Impreso: 28/10/2026, 11:00", "Encuadernaciones Magerit", "Cliente Uno",
-      "Total del pedido", "1.250,00 €", "Lugar de recogida", "Tienda Centro", "DESCRIPCIÓN DEL TRABAJO", "Tapa dura, 25 ejemplares.",
+      "Total del pedido", "643,72 €", "Entregado a cuenta", "540,87 €", "FALTA POR PAGAR", "102,85 €",
+      "Importes a fecha de impresión: 28/10/2026, 11:00", "Lugar de recogida", "Tienda Centro", "DESCRIPCIÓN DEL TRABAJO", "Tapa dura, 25 ejemplares.",
       "Taller Norte · Calle Mayor 1 · 910 000 000", "1 / 1"]) {
       assert.ok(text.includes(expected), expected);
     }
     for (const forbidden of [...ALL_WITNESSES, ...PRIVATE]) assert.equal(text.includes(forbidden), false, forbidden);
     assert.equal(buffer.toString("latin1").includes("TESTIGO"), false);
+  });
+
+  async function receiptText(extra: Partial<typeof baseInput> = {}) {
+    const model = customerReceiptModel(witnessOrder() as CustomerReceiptSource, { ...baseInput, ...extra });
+    const pdf = await PDFDocument.load(await renderCustomerReceiptPdf(model));
+    const lines = drawnLines(pdf, pdf.getPage(0));
+    return { text: lines.map((line) => line.text).join("\n"), lines, pdf };
+  }
+  const occurrences = (text: string, needle: string) => text.split(needle).length - 1;
+
+  it("FIN-05 Caso SUR4: 643,72 €, 540,87 € y 102,85 € en el texto extraído", async () => {
+    const { text } = await receiptText();
+    for (const amount of ["643,72 €", "540,87 €", "102,85 €"]) assert.equal(occurrences(text, amount), 1, amount);
+  });
+
+  it("FIN-05 Importes con miles: 1.234,56 € dos veces y 0,00 €", async () => {
+    const { text } = await receiptText({ amounts: receiptAmounts({ ok: true, total_amount: "1234.56", paid_amount: "0.00", pending_amount: "1234.56" }) });
+    assert.equal(occurrences(text, "1.234,56 €"), 2);
+    assert.equal(occurrences(text, "0,00 €"), 1);
+  });
+
+  it("FIN-06 Saldo una sola vez: sin filas repetidas ni rótulos de pendiente", async () => {
+    const { text } = await receiptText();
+    assert.equal(occurrences(text, "FALTA POR PAGAR"), 1);
+    assert.equal(occurrences(text, "102,85 €"), 1);
+    assert.equal(text.includes("Pendiente de cobro"), false);
+    assert.equal(text.includes("Falta por abonar"), false);
+  });
+
+  it("FIN-06 highlights the balance: bigger than the rows, below them, inside the margins", async () => {
+    const { lines, pdf } = await receiptText();
+    const find = (needle: string) => {
+      const line = lines.find((item) => item.text.includes(needle));
+      assert.ok(line, needle);
+      return line;
+    };
+    const paid = find("540,87 €");
+    const balance = find("102,85 €");
+    const note = find("Importes a fecha de impresión");
+    const pickup = find("Tienda Centro");
+    assert.ok(balance.y < paid.y, "the block comes after the amount rows");
+    assert.ok(note.y < balance.y, "the note goes below the balance");
+    assert.ok(balance.y - note.y >= 12, "the note does not touch the amount (A4 check: it did at 7 pt)");
+    assert.ok(pickup.y < note.y, "dates and pickup follow the block");
+    assert.ok(balance.right <= pdf.getPage(0).getWidth() - 39);
+    assert.ok(note.right <= pdf.getPage(0).getWidth() - 39);
+  });
+
+  it("FIN-06 Rótulos personalizados y estándar mantienen el bloque FALTA POR PAGAR", async () => {
+    const custom = await receiptText({ customLabels: true });
+    assert.ok(custom.text.includes("Total pedido") && custom.text.includes("A cuenta"));
+    assert.equal(custom.text.includes("Total del pedido"), false);
+    assert.equal(custom.text.includes("Entregado a cuenta"), false);
+    assert.equal(occurrences(custom.text, "FALTA POR PAGAR"), 1);
+    const standard = await receiptText({ customLabels: false });
+    assert.ok(standard.text.includes("Total del pedido") && standard.text.includes("Entregado a cuenta"));
+  });
+
+  it("FIN-06 Sin total y Pagado del todo", async () => {
+    const none = await receiptText({ amounts: receiptAmounts({ ok: true, total_amount: null, paid_amount: "0.00", pending_amount: null }) });
+    assert.equal(occurrences(none.text, "Sin definir"), 2);
+    const paid = await receiptText({ amounts: receiptAmounts({ ok: true, total_amount: "643.72", paid_amount: "643.72", pending_amount: "0.00" }) });
+    assert.equal(occurrences(paid.text, "0,00 €"), 1);
+    assert.equal(occurrences(paid.text, "643,72 €"), 2);
+  });
+
+  it("FIN-06 keeps the balance block on one page with a long description", async () => {
+    const long = Array.from({ length: 120 }, (_, index) => `<p>Línea ${index + 1} de la descripción del trabajo.</p>`).join("");
+    const model = customerReceiptModel({ ...witnessOrder(), description: long } as CustomerReceiptSource, baseInput);
+    const pdf = await PDFDocument.load(await renderCustomerReceiptPdf(model));
+    const pagesWithBalance = pdf.getPages().filter((page) => drawnLines(pdf, page).some((line) => line.text.includes("FALTA POR PAGAR")));
+    assert.equal(pagesWithBalance.length, 1);
+    const page = pagesWithBalance[0];
+    const lines = drawnLines(pdf, page).map((line) => line.text);
+    assert.ok(lines.some((text) => text.includes("102,85 €")) && lines.some((text) => text.includes("Importes a fecha de impresión")));
   });
 
   it("paginates a long description and numbers every page", async () => {
