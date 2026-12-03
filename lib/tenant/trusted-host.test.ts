@@ -583,6 +583,7 @@ describe("Preview tenant override", () => {
 describe("proxy host gate", () => {
   it("exempts only an explicit list of exact paths (no prefixes or wildcards)", () => {
     assert.deepEqual([...HOST_GATE_EXEMPT_PATHS].sort(), [
+      "/api/internal/billing/expire-checkouts",
       "/api/internal/files/cleanup",
       "/api/kiosk/orders",
       "/api/webhooks/stripe",
@@ -644,6 +645,7 @@ describe("proxy host gate", () => {
       ...routePaths("app/api/webhooks"),
     ];
     assert.deepEqual(present, [
+      "/api/internal/billing/expire-checkouts",
       "/api/internal/files/cleanup",
       "/api/kiosk/orders",
       "/api/webhooks/stripe",
@@ -663,6 +665,7 @@ describe("proxy host gate", () => {
     for (const file of [
       "app/api/webhooks/stripe/route.ts",
       "app/api/internal/files/cleanup/route.ts",
+      "app/api/internal/billing/expire-checkouts/route.ts",
       "lib/billing/webhook.ts",
     ]) {
       const source = readSource(file);
