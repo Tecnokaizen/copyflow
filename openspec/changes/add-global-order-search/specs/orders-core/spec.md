@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: ORD-09 Búsqueda global de pedidos
-Gestcopy SHALL let an active member allowed to read orders search all orders of the tenant, active and archived, by reference, title, client name, company, contact, phone and email, including deactivated clients, and SHALL return for each result its reference, title, client name, status, store, due date and archived flag. Phone matching MUST ignore separators, a leading plus sign and an international prefix (plus or 00 and a 1 to 3 digit country code), and typed text MUST be literal.
+Gestcopy SHALL let an active member allowed to read orders search all orders of the tenant, active and archived, by reference, title, client name, company, contact, phone and email, including deactivated clients, and SHALL return for each result its reference, title, client name, status, store, due date and archived flag. Phone matching MUST ignore separators; `+34` or `0034` before a complete Spanish number MUST be dropped, other numbers matched as typed. Typed text MUST be literal.
 
 #### Scenario: Teléfono con separadores
 - **GIVEN** an order whose client phone is stored as `600 12 34 56`
@@ -22,6 +22,26 @@ Gestcopy SHALL let an active member allowed to read orders search all orders of 
 - **GIVEN** orders whose client phone is stored as `+34600123456` and as `0034 600.12.34.56`
 - **WHEN** a member searches for `(0034) 600 12 34 56`
 - **THEN** both orders are returned
+
+#### Scenario: Prefijo sin falsos positivos
+- **GIVEN** orders of a client whose phone is `600 12 34 56` and of another whose phone is `700 12 34 56`
+- **WHEN** a member searches for `+34 600 12 34 56`
+- **THEN** only the order of the `600 12 34 56` client is returned
+
+#### Scenario: Teléfono parcial
+- **GIVEN** an order whose client phone is stored as `600 12 34 56`
+- **WHEN** a member searches for `12 34 5`
+- **THEN** the order is returned, because a partial number matches as typed
+
+#### Scenario: Parcial con prefijo
+- **GIVEN** orders whose client phone is stored as `600 12 34 56` and as `+34 600 12 34 56`
+- **WHEN** a member searches for `+34 600`
+- **THEN** only the order whose phone is stored with the prefix is returned, because a partial number is not normalized
+
+#### Scenario: Otro país
+- **GIVEN** orders whose client phone is stored as `+44 7700 900123` and as `7700 900123`
+- **WHEN** a member searches for `+44 7700 900123`
+- **THEN** only the order whose phone is stored as typed is returned
 
 #### Scenario: Pedido archivado
 - **GIVEN** an archived order titled `Cartelería feria`
@@ -68,9 +88,9 @@ Gestcopy SHALL read, in a read of its own before the general search, the orders 
 - **THEN** `SUR4-0217` is the first of the 20 results and the answer states that there are more
 
 #### Scenario: Saturación de la lectura prioritaria
-- **GIVEN** more than 20 orders whose reference number equals the typed number under different prefixes, and an order whose reference is exactly the typed number
+- **GIVEN** more than 20 orders whose reference number equals the typed number under different prefixes
 - **WHEN** a member searches for that number
-- **THEN** 20 orders are returned with the order whose reference equals the query first, and the answer states that there are more
+- **THEN** 20 orders are returned and the answer states that there are more
 
 #### Scenario: Exacta con muchas coincidencias
 - **GIVEN** more than 20 orders whose title contains the query and one order whose reference equals it

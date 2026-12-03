@@ -22,8 +22,7 @@ type Options = {
   role?: string;
   p?: GlobalSearchRow[];
   g?: GlobalSearchRow[];
-  exact?: GlobalSearchRow[];
-  fail?: "p" | "g" | "exact";
+  fail?: "p" | "g";
 };
 
 const row = (id: string, reference: string, extra: Partial<GlobalSearchRow> = {}): GlobalSearchRow => ({
@@ -68,7 +67,7 @@ function harness(options: Options = {}) {
       }
       chain.then = (resolve: (value: unknown) => unknown) => {
         const selected = String(mine.find((call) => call.method === "select")?.args[0] ?? "");
-        const kind = mine.some((call) => call.method === "filter") ? "exact" : selected.includes("client_search") ? "g" : "p";
+        const kind = selected.includes("client_search") ? "g" : "p";
         if (options.fail === kind) return Promise.resolve({ data: null, error: { message: "boom: secret phone 600123456" } }).then(resolve);
         return Promise.resolve({ data: options[kind] ?? [], error: null }).then(resolve);
       };
@@ -173,7 +172,7 @@ describe("GET /api/orders/search (ORD-09…ORD-12)", () => {
     const h = harness({ p: many(21, "p") });
     await h.get("sur4-0217", "&tenant_id=tenant-b&tenant=b&slug=b");
     const reads = new Set(h.calls.map((call) => call.read));
-    assert.equal(reads.size, 3, "P, G and the extra read of the saturated P");
+    assert.equal(reads.size, 2, "P and G, nothing else");
     for (const read of reads) {
       const mine = h.calls.filter((call) => call.read === read);
       assert.deepEqual(mine.filter((call) => call.method === "eq").map((call) => call.args), [["tenant_id", "tenant-a"]], `read ${read}`);
@@ -242,25 +241,28 @@ describe("GET /api/orders/search (ORD-09…ORD-12)", () => {
     assert.equal(body.results[0].id, "prio");
     assert.equal(body.results.length, 20);
     assert.equal(body.has_more, true);
-    assert.equal(h.calls.some((call) => call.method === "filter"), false, "P not saturated: no extra read");
+    assert.equal(new Set(h.calls.map((call) => call.read)).size, 2, "two reads, never a third");
   });
 
-  it("Saturación de la lectura prioritaria: extra read of the exact reference, which goes first", async () => {
-    const h = harness({ p: many(21, "p"), exact: [row("exact", "SUR4-0217", { due_at: null })] });
-    const body = await bodyOf(await h.get("sur4-0217"));
-    assert.equal(body.results[0].id, "exact");
+  it("Lectura prioritaria saturada: still two reads, 20 results and has_more true", async () => {
+    const h = harness({ p: many(21, "p") });
+    const body = await bodyOf(await h.get("500"));
     assert.equal(body.results.length, 20);
     assert.equal(body.has_more, true);
-    const extra = h.calls.filter((call) => call.read === "3");
-    assert.deepEqual(extra.find((c) => c.method === "filter")?.args, ["reference", "imatch", "^sur4-0217$"]);
-    assert.deepEqual(extra.find((c) => c.method === "limit")?.args, [1]);
-    assert.deepEqual(eqCalls(extra), [["tenant_id", "tenant-a"]]);
+    assert.equal(new Set(h.calls.map((call) => call.read)).size, 2);
+    assert.equal(h.calls.some((call) => call.method === "filter"), false, "no exact-reference read exists");
   });
 
-  it("no extra read when the saturated P already holds the equal reference", async () => {
-    const h = harness({ p: [...many(20, "p"), row("e", "SUR4-0217")] });
-    await h.get("SUR4-0217");
-    assert.equal(h.calls.some((call) => call.method === "filter"), false);
+  it("Dos lecturas en todos los casos: references are PREFIX-NNNN, so P never needs a third read", async () => {
+    const queries = ["SUR4-0217", "sur4-0217", "217", "000217", "500", "Ana", "+34 600 12 34 56", "x".repeat(80)];
+    for (const text of queries) {
+      for (const p of [[], [row("e", "SUR4-0217")], many(21, "p")]) {
+        const h = harness({ p, g: many(21, "g") });
+        const response = await h.get(text);
+        assert.equal(response.status, 200, text);
+        assert.equal(new Set(h.calls.map((call) => call.read)).size, 2, `${text}: ${p.length} rows in P`);
+      }
+    }
   });
 
   it("Sin duplicados: an order in P and G appears once and counts once", async () => {
@@ -271,7 +273,7 @@ describe("GET /api/orders/search (ORD-09…ORD-12)", () => {
   });
 
   it("answers 500 without echoing the searched text when a read fails", async () => {
-    for (const fail of ["p", "g", "exact"] as const) {
+    for (const fail of ["p", "g"] as const) {
       const h = harness({ fail, p: many(21, "p") });
       const response = await h.get("600123456");
       assert.equal(response.status, 500);

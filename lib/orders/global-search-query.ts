@@ -16,8 +16,6 @@ import {
   buildGeneralOrClause,
   buildPriorityOrClause,
   mergeSearchResults,
-  needsExactReferenceRead,
-  referenceEqualsRegex,
   type GlobalSearchResult,
   type GlobalSearchRow,
 } from "@/lib/orders/global-search";
@@ -41,7 +39,9 @@ export async function runGlobalSearch(
   const sorted = <T extends { order: (column: string, options: Record<string, unknown>) => T }>(query: T) =>
     ORDER_SORT.reduce((acc, [column, options]) => acc.order(column, options), query);
 
-  // P: equal reference or equal number. G: reference, title and client.
+  // Always two reads. P: equal reference or equal number (never both kinds in one
+  // query: a digit-only text cannot equal a `PREFIX-NNNN` reference). G: reference,
+  // title and client.
   const priority = sorted(base(GLOBAL_SEARCH_SELECT).or(buildPriorityOrClause(q))).limit(GLOBAL_SEARCH_FETCH);
   const general = sorted(
     base(`${GLOBAL_SEARCH_SELECT}, ${GLOBAL_SEARCH_CLIENT_EMBED}`)
@@ -54,16 +54,6 @@ export async function runGlobalSearch(
 
   const priorityRows = (p.data ?? []) as unknown as GlobalSearchRow[];
   const generalRows = (g.data ?? []) as unknown as GlobalSearchRow[];
-
-  // P saturated without the equal reference (several prefixes with the same
-  // number): one more bounded read of the reference alone, unique per tenant.
-  if (needsExactReferenceRead(priorityRows, q)) {
-    const exact = await base(GLOBAL_SEARCH_SELECT)
-      .filter("reference", "imatch", referenceEqualsRegex(q))
-      .limit(1);
-    if (exact.error) return { ok: false };
-    priorityRows.push(...((exact.data ?? []) as unknown as GlobalSearchRow[]));
-  }
 
   const { results, hasMore } = mergeSearchResults(priorityRows, generalRows, q);
   return { ok: true, results, hasMore };

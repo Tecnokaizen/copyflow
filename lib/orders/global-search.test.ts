@@ -7,10 +7,10 @@ import {
   buildClientSearchOrValue,
   buildGeneralOrClause,
   buildPhonePatterns,
+  phoneSearchDigits,
   buildPriorityOrClause,
   GLOBAL_SEARCH_SELECT,
   mergeSearchResults,
-  needsExactReferenceRead,
   parseGlobalSearchQuery,
   referenceEqualsRegex,
   referenceNumberOf,
@@ -91,6 +91,9 @@ describe("priority read P (ORD-10)", () => {
   });
 });
 
+/** `digitsRegex` is private: the pattern of some digits is those digits with separators allowed between. */
+const patternOf = (digits: string) => [...digits].join("[^0-9]*");
+
 describe("phone patterns (ORD-09)", () => {
   it("Teléfono con separadores: 600 12 34 56 ↔ 600-123-456", () => {
     assert.equal(phoneMatches("600 12 34 56", "600-123-456"), true);
@@ -98,39 +101,71 @@ describe("phone patterns (ORD-09)", () => {
     assert.equal(phoneMatches("600 12 34 56", "+34 600-123-456"), true, "contains, so the stored prefix is fine");
   });
 
-  it("Prefijo internacional en la consulta: +34 600 12 34 56 encuentra 600 12 34 56", () => {
-    const patterns = buildPhonePatterns("+34 600 12 34 56");
-    assert.ok(patterns.length >= 2 && patterns.length <= 4);
-    assert.equal(phoneMatches("+34 600 12 34 56", "600 12 34 56"), true);
-    assert.equal(phoneMatches("+34 600 12 34 56", "+34600123456"), true);
-    assert.equal(phoneMatches("+34 600 12 34 56", "0034 600 12 34 56"), true);
+  it("Prefijo internacional: +34 600 12 34 56 es un número español completo y se busca por el nacional", () => {
+    assert.deepEqual(buildPhonePatterns("+34 600 12 34 56"), [patternOf("600123456")]);
+    for (const stored of ["600 12 34 56", "+34600123456", "0034 600 12 34 56", "+34 600-123-456"]) {
+      assert.equal(phoneMatches("+34 600 12 34 56", stored), true, stored);
+    }
   });
 
-  it("Prefijo con 00 y separadores: (0034) 600.12.34.56 pierde 00 y separadores", () => {
-    assert.equal(phoneMatches("(0034) 600.12.34.56", "600 12 34 56"), true);
-    assert.equal(phoneMatches("(0034) 600.12.34.56", "+34600123456"), true);
-    assert.equal(phoneMatches("0034 600.12.34.56", "0034 600 12 34 56"), true);
-    assert.equal(phoneMatches("(0034) 600.12.34.56", "+34 600-123-456"), true);
+  it("Prefijo con 00 y separadores: (0034) 600.12.34.56 se busca por el nacional", () => {
+    assert.deepEqual(buildPhonePatterns("(0034) 600.12.34.56"), [patternOf("600123456")]);
+    assert.deepEqual(buildPhonePatterns("0034600123456"), [patternOf("600123456")]);
+    for (const stored of ["600 12 34 56", "+34600123456", "0034 600 12 34 56", "+34 600-123-456"]) {
+      assert.equal(phoneMatches("(0034) 600.12.34.56", stored), true, stored);
+    }
   });
 
-  it("never builds a pattern with fewer than 4 digits, nor a national one with fewer than 6", () => {
+  it("Otro número español: +34 600 12 34 56 no encuentra 700 12 34 56, con o sin prefijo guardado", () => {
+    for (const query of ["+34 600 12 34 56", "0034 600 12 34 56", "(0034) 600.12.34.56", "600 12 34 56"]) {
+      for (const stored of ["700 12 34 56", "+34 700 12 34 56", "0034 700 12 34 56", "700123456"]) {
+        assert.equal(phoneMatches(query, stored), false, `${query} vs ${stored}`);
+      }
+    }
+    // The old country-code cuts (1 to 3 digits) turned this query into `00123456`, which does match.
+    assert.equal(phoneMatches("+34 600 12 34 56", "700 12 34 56"), false);
+    assert.equal(new RegExp(patternOf("00123456"), "i").test("700 12 34 56"), true, "the dropped cut was the false positive");
+  });
+
+  it("Alcance de las búsquedas parciales: solo se normaliza un número español completo", () => {
+    // Partial with prefix, other countries, 00 of another country, no marker, or not starting 6-9: as typed.
+    for (const [query, digits] of [
+      ["+34 600 12", "3460012"],
+      ["+34 600", "34600"],
+      ["+351 912 345 678", "351912345678"],
+      ["0044 7700 900123", "00447700900123"],
+      ["34600123456", "34600123456"],
+      ["+34 500 12 34 56", "34500123456"],
+      ["+34 600 12 34 567", "346001234567"],
+    ] as const) {
+      assert.deepEqual(buildPhonePatterns(query), [patternOf(digits)], query);
+    }
+    // A partial number with prefix only finds phones stored with that prefix.
+    assert.equal(phoneMatches("+34 600", "+34 600-123-456"), true);
+    assert.equal(phoneMatches("+34 600", "0034 600123456"), true);
+    assert.equal(phoneMatches("+34 600", "600 12 34 56"), false);
+    // Partial national numbers match inside the stored value.
+    assert.equal(phoneMatches("6001", "600 12 34 56"), true);
+    assert.equal(phoneMatches("+351 912 345 678", "+351 912 345 678"), true);
+    assert.equal(phoneMatches("912345678", "+351 912 345 678"), true);
+  });
+
+  it("never builds a pattern with fewer than 4 digits, and never more than one", () => {
     assert.deepEqual(buildPhonePatterns("123"), []);
     assert.deepEqual(buildPhonePatterns("ab"), []);
     assert.equal(buildPhonePatterns("1234").length, 1);
-    for (const q of ["+34 600 12", "+1 555 0100", "0034 600 12 34 56", "+351 912 345 678"]) {
+    for (const q of ["+34 600 12", "+1 555 0100", "0034 600 12 34 56", "+351 912 345 678", "+34 600 12 34 56", "sur4-0217"]) {
       const patterns = buildPhonePatterns(q);
-      assert.ok(patterns.length <= 4, q);
-      for (const pattern of patterns) {
-        assert.ok(pattern.split("[^0-9]*").length >= 4, `${q}: ${pattern}`);
-      }
+      assert.ok(patterns.length <= 1, q);
+      for (const pattern of patterns) assert.ok(pattern.split("[^0-9]*").length >= 4, `${q}: ${pattern}`);
     }
-    // 3460012: dropping 1 digit leaves 6 (kept); dropping 2 or 3 leaves 5 or 4 (rejected).
-    assert.deepEqual(buildPhonePatterns("+34 600 12").map((pattern) => pattern.split("[^0-9]*").length), [7, 6]);
   });
 
-  it("false positives stay in the phone channel: a plain national query has one pattern", () => {
-    assert.equal(buildPhonePatterns("600 12 34 56").length, 1);
-    assert.equal(buildPhonePatterns("sur4-0217").length, 1, "digits 40217 (≥4): accepted, ranked behind exact references");
+  it("phoneSearchDigits is the single place that decides what is searched", () => {
+    assert.equal(phoneSearchDigits("+34 600 12 34 56"), "600123456");
+    assert.equal(phoneSearchDigits("(0034) 600.12.34.56"), "600123456");
+    assert.equal(phoneSearchDigits("600 12 34 56"), "600123456");
+    assert.equal(phoneSearchDigits("sur4-0217"), "40217");
   });
 });
 
@@ -254,16 +289,6 @@ describe("mergeSearchResults (ORD-10, ORD-12)", () => {
     const merged = mergeSearchResults(many(15, "p"), many(10, "g"), "x");
     assert.equal(merged.hasMore, true);
     assert.equal(merged.results.length, 20);
-  });
-});
-
-describe("needsExactReferenceRead (ORD-10 saturation)", () => {
-  it("only when P is saturated and lacks the equal reference", () => {
-    const saturated = many(21, "p");
-    assert.equal(needsExactReferenceRead(saturated, "SUR4-0217"), true);
-    assert.equal(needsExactReferenceRead([...saturated.slice(0, 20), row("e", "SUR4-0217")], "sur4-0217"), false);
-    assert.equal(needsExactReferenceRead(many(20, "p"), "SUR4-0217"), false);
-    assert.equal(needsExactReferenceRead([], "SUR4-0217"), false);
   });
 });
 

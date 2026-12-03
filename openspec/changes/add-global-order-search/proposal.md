@@ -6,7 +6,7 @@ Para encontrar un pedido hoy hay que ir a «Todos los pedidos», cambiar a la vi
 
 - Botón permanente «Buscar» en la cabecera compartida (`AppNav`) de todas las pantallas internas, visible para los roles que pueden leer pedidos (hoy los cinco roles de membresía).
 - Diálogo de búsqueda sobre la pantalla actual, con atajo Ctrl+K / Cmd+K (no hay conflicto con atajos actuales: verificado en el código y en TipTap).
-- Ruta de solo lectura `GET /api/orders/search?q=` que busca por referencia, título, cliente (nombre, empresa, contacto), teléfono (sin separadores ni prefijo internacional) y email, en pedidos activos y archivados y con clientes activos o dados de baja.
+- Ruta de solo lectura `GET /api/orders/search?q=` que busca por referencia, título, cliente (nombre, empresa, contacto), teléfono (sin separadores; `+34` o `0034` solo con un número español completo; el resto, tal como se escribe) y email, en pedidos activos y archivados y con clientes activos o dados de baja.
 - Máximo 20 resultados, sin truncar clientes candidatos: dos lecturas de pedidos (prioridad por referencia/número y búsqueda general) y un `has_more` exacto: verdadero si y solo si hay más de 20 pedidos distintos entre las dos lecturas, aunque una coincidencia prioritaria no aparezca en la búsqueda general.
 - Reutiliza el normalizador y el escape de `lib/orders/list-search.ts` y la sesión de usuario con RLS; sin `service_role`, sin migración, sin cambios de RLS ni de contratos existentes. `GET /api/orders` y su parámetro `q` no cambian.
 - Al elegir un resultado se abre la ficha existente `/orders/{id}`.
@@ -22,7 +22,7 @@ Para encontrar un pedido hoy hay que ir a «Todos los pedidos», cambiar a la vi
 
 ## Impact
 
-- Prioridad **P1** · nivel **N1** (arquitecto) · clase de merge **M-B**. **Autorizado por Ruben el 02/12/2026** como bloque de implementación M-B, sujeto a revisión arquitectónica y CI. Los prefijos internacionales de teléfono, el `has_more` sobre la unión deduplicada y el acceso de `staff` a archivados están aprobados por el arquitecto. Sin migraciones, RPC ni cambios de infraestructura: cualquier necesidad de ese tipo se escala al arquitecto.
+- Prioridad **P1** · nivel **N1** (arquitecto) · clase de merge **M-B**. **Autorizado por Ruben el 02/12/2026** como bloque de implementación M-B, sujeto a revisión arquitectónica y CI. La normalización de `+34`/`0034` para números españoles completos (sustituye al recorte de 1 a 3 dígitos), el `has_more` sobre la unión deduplicada y el acceso de `staff` a archivados están aprobados por el arquitecto. Sin migraciones, RPC ni cambios de infraestructura: cualquier necesidad de ese tipo se escala al arquitecto.
   - Justificación de M-B: AGENTS.md reserva a M-C (autorización expresa de Ruben) billing, Stripe Live, derechos efectivos, autenticación, tenancy, RLS, secretos, infraestructura y migraciones de Production. Este change no modifica ninguno: no hay migración, ni política RLS nueva o cambiada, ni cambio de autenticación o de tenancy; es runtime de solo lectura que consume las políticas existentes con la sesión del usuario. AGENTS.md no exige M-C para un runtime nuevo de lectura. Como toca lectura multi-tenant, la implementación va dentro del bloque autorizado y las pruebas de aislamiento (ORD-11) y de permisos por rol son condición de merge.
   - Si el arquitecto o Ruben lo reclasifican como M-C, la implementación espera su autorización expresa; el contenido del change no varía.
 - Requisitos: ORD-09, ORD-10, ORD-11, ORD-12, ORD-13, ORD-14 (`ADDED`). ORD-07 queda reservado por `add-order-unarchive-and-balance-guard` y ORD-08 por la PR #209 (idempotencia del alta de pedidos).
@@ -40,7 +40,7 @@ Para encontrar un pedido hoy hay que ir a «Todos los pedidos», cambiar a la vi
 
 1. Desde cualquier pantalla interna con cabecera, el botón y Ctrl+K / Cmd+K abren el diálogo y la URL no cambia.
 2. Buscar `SUR4-0217`, `0217`, `217` o `000217` en el tenant SUR4 devuelve ese pedido en primera posición, aunque haya más de 20 coincidencias por título.
-3. Un teléfono escrito con o sin espacios, guiones, puntos, paréntesis o prefijo internacional (`+34`, `0034`) encuentra los pedidos de ese cliente; un email parcial también; un cliente dado de baja también.
+3. Un teléfono escrito con o sin espacios, guiones, puntos, paréntesis o prefijo `+34`/`0034` encuentra los pedidos de ese cliente, y `+34 600 12 34 56` no devuelve `700 12 34 56`; las búsquedas parciales y de otros países coinciden tal como se escriben; un email parcial también; un cliente dado de baja también.
 4. Un pedido archivado aparece y se identifica como archivado.
 5. Cada resultado muestra número, título, cliente, estado, tienda y fecha de entrega, y no expone teléfono ni email; elegirlo abre su ficha.
 6. Con una referencia o un teléfono que solo existen en otro tenant no hay resultados, tampoco para un usuario miembro de ambos tenants (E2E y suite SQL).

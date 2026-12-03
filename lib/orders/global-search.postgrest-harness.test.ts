@@ -94,6 +94,7 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
     carla: uuid(),
     dani: uuid(),
     eva: uuid(),
+    fran: uuid(),
     ajena: uuid(),
   };
   const order = {
@@ -102,10 +103,10 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
     carla: uuid(),
     dani: uuid(),
     eva: uuid(),
+    fran: uuid(),
     archived: uuid(),
     ref217: uuid(),
     ref10217: uuid(),
-    refExact500: uuid(),
     foreign: uuid(),
     foreignRef217: uuid(),
   };
@@ -152,25 +153,25 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
         (${q(ids.beto)}, ${q(t.a)}, ${q(`Beto Prefijo ${tag}`)}, null, null, ${q(`beto.${run}@example.test`)}, '+34 600-123-456', true),
         (${q(ids.carla)}, ${q(t.a)}, ${q(`Carla Cero ${tag}`)}, null, null, null, '0034 600123456', true),
         (${q(ids.dani)}, ${q(t.a)}, ${q(`Dani Otro ${tag}`)}, null, null, null, '+351 912 345 678', true),
-        (${q(ids.eva)}, ${q(t.a)}, ${q(`Eva Baja ${tag}`)}, null, null, ${q(`eva.baja.${run}@example.test`)}, '611 22 33 44', false);
+        (${q(ids.eva)}, ${q(t.a)}, ${q(`Eva Baja ${tag}`)}, null, null, ${q(`eva.baja.${run}@example.test`)}, '611 22 33 44', false),
+        (${q(ids.fran)}, ${q(t.a)}, ${q(`Fran Setecientos ${tag}`)}, null, null, null, '700 12 34 56', true);
       insert into public.orders (id, tenant_id, title, status_id, client_id, created_by) values
         (${q(order.ana)}, ${q(t.a)}, ${q(`Trabajo uno ${tag}`)}, ${q(status.a)}, ${q(ids.ana)}, ${q(u.a)}),
         (${q(order.beto)}, ${q(t.a)}, ${q(`Trabajo dos ${tag}`)}, ${q(status.a)}, ${q(ids.beto)}, ${q(u.a)}),
         (${q(order.carla)}, ${q(t.a)}, ${q(`Trabajo tres ${tag}`)}, ${q(status.a)}, ${q(ids.carla)}, ${q(u.a)}),
         (${q(order.dani)}, ${q(t.a)}, ${q(`Trabajo cuatro ${tag}`)}, ${q(status.a)}, ${q(ids.dani)}, ${q(u.a)}),
         (${q(order.eva)}, ${q(t.a)}, ${q(`Trabajo cinco ${tag}`)}, ${q(status.a)}, ${q(ids.eva)}, ${q(u.a)}),
+        (${q(order.fran)}, ${q(t.a)}, ${q(`Trabajo seis ${tag}`)}, ${q(status.a)}, ${q(ids.fran)}, ${q(u.a)}),
         (${q(order.archived)}, ${q(t.a)}, ${q(`Trabajo archivado ${tag}`)}, ${q(status.a)}, null, ${q(u.a)});
       update public.orders set archived_at = now() where id = ${q(order.archived)};
 
       -- Reference number fixtures: 217 vs 10217 (the number is not a substring), and
-      -- twenty-two prefixes sharing the number 500 plus the bare reference "500".
+      -- twenty-two prefixes sharing the number 500 (e.g. after slug changes).
       insert into public.orders (id, tenant_id, title, status_id, created_by) values
         (${q(order.ref217)}, ${q(t.a)}, ${q(`Ref numero ${tag}`)}, ${q(status.a)}, ${q(u.a)}),
-        (${q(order.ref10217)}, ${q(t.a)}, ${q(`Ref numero largo ${tag}`)}, ${q(status.a)}, ${q(u.a)}),
-        (${q(order.refExact500)}, ${q(t.a)}, ${q(`Ref exacta ${tag}`)}, ${q(status.a)}, ${q(u.a)});
+        (${q(order.ref10217)}, ${q(t.a)}, ${q(`Ref numero largo ${tag}`)}, ${q(status.a)}, ${q(u.a)});
       update public.orders set reference = ${q(`${tag}-0217`)} where id = ${q(order.ref217)};
       update public.orders set reference = ${q(`${tag}-10217`)} where id = ${q(order.ref10217)};
-      update public.orders set reference = '500' where id = ${q(order.refExact500)};
       insert into public.orders (tenant_id, title, status_id, created_by, due_at)
         select ${q(t.a)}, ${q(`Prefijo ${tag} `)} || n, ${q(status.a)}, ${q(u.a)}, now() + make_interval(days => n)
         from generate_series(1, 22) n;
@@ -214,11 +215,30 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
       assert.equal(outcome.results[0]?.reference, `${tag}-0217`);
     });
 
-    it("a saturated priority read still returns the equal reference first (extra bounded read)", async () => {
+    it("a saturated priority read stays within two reads: 20 results, all of the equal number, has_more true", async () => {
       const outcome = await search(u.a, t.a, "500");
-      assert.equal(outcome.results[0]?.reference, "500");
       assert.equal(outcome.results.length, 20);
-      assert.equal(outcome.hasMore, true, "22 prefixes + the bare reference exceed 20");
+      assert.equal(outcome.hasMore, true, "22 prefixes sharing the number exceed 20");
+      for (const result of outcome.results) assert.match(result.reference, /^P\d\d-0500$/);
+    });
+
+    it("references always have a prefix and a hyphen, so a digit-only query never equals one (two reads are enough)", async () => {
+      // Orders created through the real trigger: the format that makes P's two conditions disjoint.
+      const generated = await clientFor(u.a)
+        .from("orders")
+        .select("reference")
+        .eq("tenant_id", t.a)
+        .like("title", `qwxa${run} %`);
+      assert.equal(generated.error, null);
+      assert.equal((generated.data ?? []).length, 20);
+      for (const { reference } of generated.data ?? []) {
+        assert.match(String(reference), /^[A-Z0-9]+-\d{4,}$/, "PREFIX-NNNN, uppercase alphanumeric prefix, mandatory hyphen");
+      }
+      // The app role cannot rewrite a reference: the format cannot be broken from the application.
+      const attempt = await clientFor(u.a).from("orders").update({ reference: "500" }).eq("id", order.ana).select("id");
+      assert.ok(attempt.error !== null || (attempt.data ?? []).length === 0, "reference is not writable by the app role");
+      const after = await clientFor(u.a).from("orders").select("reference").eq("id", order.ana).single();
+      assert.match(String(after.data?.reference), /^[A-Z0-9]+-\d{4,}$/);
     });
   });
 
@@ -297,6 +317,24 @@ describe("ORD-09…ORD-14 · PostgREST gate of the global order search", { skip:
         assert.ok(found.includes(`Trabajo dos ${tag}`), `${text} finds the +34 spelling`);
         assert.ok(found.includes(`Trabajo tres ${tag}`), `${text} finds the 0034 spelling`);
       }
+    });
+
+    it("a complete Spanish number typed with +34 or 0034 never returns another Spanish number", async () => {
+      for (const text of ["+34 600 12 34 56", "+34600123456", "0034 600 12 34 56", "0034600123456", "600 12 34 56"]) {
+        const found = titles(await search(u.a, t.a, text));
+        assert.equal(found.includes(`Trabajo seis ${tag}`), false, `${text} must not return 700 12 34 56`);
+      }
+      const seven = titles(await search(u.a, t.a, "+34 700 12 34 56"));
+      assert.ok(seven.includes(`Trabajo seis ${tag}`));
+      assert.equal(seven.includes(`Trabajo uno ${tag}`), false);
+    });
+
+    it("partial numbers: with a prefix they only find phones stored with it; national ones match inside", async () => {
+      const prefixed = titles(await search(u.a, t.a, "+34 600"));
+      assert.ok(prefixed.includes(`Trabajo dos ${tag}`), "+34 600-123-456");
+      assert.ok(prefixed.includes(`Trabajo tres ${tag}`), "0034 600123456");
+      assert.equal(prefixed.includes(`Trabajo uno ${tag}`), false, "600 12 34 56 is stored without prefix");
+      assert.ok(titles(await search(u.a, t.a, "6001")).includes(`Trabajo uno ${tag}`));
     });
 
     it("a different country prefix does not match another country's number", async () => {

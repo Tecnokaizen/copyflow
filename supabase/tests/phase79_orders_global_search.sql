@@ -7,6 +7,8 @@
 -- filter is mandatory (RLS alone lets a multi-tenant member read every tenant).
 -- The phone patterns below are the output of buildPhonePatterns() in
 -- lib/orders/global-search.ts; lib/orders/global-search.test.ts checks they match.
+-- A complete Spanish number typed with +34 / 0034 is searched by its national
+-- number; a partial number with a prefix is searched as typed (no country-code cuts).
 begin;
 
 create function pg_temp.ok(p boolean, label text) returns void language plpgsql as $$
@@ -50,19 +52,19 @@ declare
   s_b uuid := '79000000-0000-4000-8000-000000000022';
   -- phone patterns from buildPhonePatterns()
   p_national text[] := array['6[^0-9]*0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6'];
-  p_plus34 text[] := array[
-    '3[^0-9]*4[^0-9]*6[^0-9]*0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6',
-    '4[^0-9]*6[^0-9]*0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6',
-    '6[^0-9]*0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6',
-    '0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6'];
+  -- +34 600 12 34 56 and (0034) 600.12.34.56: the national number only
+  p_plus34 text[] := array['6[^0-9]*0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6'];
+  -- +34 600 (partial): the digits as typed, prefix included
+  p_partial34 text[] := array['3[^0-9]*4[^0-9]*6[^0-9]*0[^0-9]*0'];
   got text[];
-  ref_a1 text; ref_a2 text; ref_a3 text; ref_a4 text; ref_a5 text; ref_a6 text; ref_b1 text;
+  ref_a1 text; ref_a2 text; ref_a3 text; ref_a4 text; ref_a5 text; ref_a6 text; ref_a7 text; ref_b1 text;
   o_a1 uuid := '79000000-0000-4000-8000-000000000031';
   o_a2 uuid := '79000000-0000-4000-8000-000000000032';
   o_a3 uuid := '79000000-0000-4000-8000-000000000033';
   o_a4 uuid := '79000000-0000-4000-8000-000000000034';
   o_a5 uuid := '79000000-0000-4000-8000-000000000035';
   o_a6 uuid := '79000000-0000-4000-8000-000000000036';
+  o_a7 uuid := '79000000-0000-4000-8000-000000000037';
   o_b1 uuid := '79000000-0000-4000-8000-000000000041';
 begin
   insert into auth.users (id, email, raw_user_meta_data) values
@@ -87,14 +89,16 @@ begin
     ('79000000-0000-4000-8000-000000000052', t_a, 'Beto Prefijo', null, null, 'beto@example.test', '+34 600-123-456', true),
     ('79000000-0000-4000-8000-000000000053', t_a, 'Carla Cero', null, null, null, '0034 600123456', true),
     ('79000000-0000-4000-8000-000000000054', t_a, 'Dani Otro', null, null, null, '+351 912 345 678', true),
-    ('79000000-0000-4000-8000-000000000055', t_a, 'Eva Baja', null, null, 'eva.baja@example.test', '611 22 33 44', false);
+    ('79000000-0000-4000-8000-000000000055', t_a, 'Eva Baja', null, null, 'eva.baja@example.test', '611 22 33 44', false),
+    ('79000000-0000-4000-8000-000000000056', t_a, 'Fran Setecientos', null, null, null, '700 12 34 56', true);
   insert into public.orders (id, tenant_id, title, status_id, client_id, created_by) values
     (o_a1, t_a, 'Trabajo uno', s_a, '79000000-0000-4000-8000-000000000051', u_a),
     (o_a2, t_a, 'Trabajo dos', s_a, '79000000-0000-4000-8000-000000000052', u_a),
     (o_a3, t_a, 'Trabajo tres', s_a, '79000000-0000-4000-8000-000000000053', u_a),
     (o_a4, t_a, 'Trabajo cuatro', s_a, '79000000-0000-4000-8000-000000000054', u_a),
     (o_a5, t_a, 'Trabajo cinco', s_a, '79000000-0000-4000-8000-000000000055', u_a),
-    (o_a6, t_a, 'Trabajo archivado', s_a, null, u_a);
+    (o_a6, t_a, 'Trabajo archivado', s_a, null, u_a),
+    (o_a7, t_a, 'Trabajo seis', s_a, '79000000-0000-4000-8000-000000000056', u_a);
 
   -- Tenant B: same phone as Beto, a reference-like title, one order.
   perform pg_temp.as_user(u_b);
@@ -114,6 +118,7 @@ begin
   select reference into ref_a4 from public.orders where id = o_a4;
   select reference into ref_a5 from public.orders where id = o_a5;
   select reference into ref_a6 from public.orders where id = o_a6;
+  select reference into ref_a7 from public.orders where id = o_a7;
   select reference into ref_b1 from public.orders where id = o_b1;
 
   ------------------------------------------------------------------
@@ -125,6 +130,20 @@ begin
   perform pg_temp.ok(exists (select 1 from unnest(p_plus34) p where '600 12 34 56' ~* p), '+34 query finds a stored national number');
   perform pg_temp.ok(exists (select 1 from unnest(p_plus34) p where '+34600123456' ~* p), '+34 query finds the glued number');
   perform pg_temp.ok(exists (select 1 from unnest(p_plus34) p where '0034 600 12 34 56' ~* p), '+34 query finds a 0034 number');
+  perform pg_temp.ok(exists (select 1 from unnest(p_plus34) p where '+34 600-123-456' ~* p), '+34 query finds a +34 number');
+  -- The old country-code cuts (1 to 3 digits) produced `00123456`, which matches another Spanish number.
+  perform pg_temp.ok(not exists (select 1 from unnest(p_plus34) p where '700 12 34 56' ~* p), '+34 600 12 34 56 does not find 700 12 34 56');
+  perform pg_temp.ok(not exists (select 1 from unnest(p_plus34) p where '+34 700 12 34 56' ~* p), '+34 600 12 34 56 does not find +34 700 12 34 56');
+  perform pg_temp.ok(not exists (select 1 from unnest(p_plus34) p where '0034 700 12 34 56' ~* p), '+34 600 12 34 56 does not find 0034 700 12 34 56');
+  perform pg_temp.ok('00123456' ~* '0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6' and '700 12 34 56' ~* '0[^0-9]*0[^0-9]*1[^0-9]*2[^0-9]*3[^0-9]*4[^0-9]*5[^0-9]*6', 'the dropped cut was the false positive');
+  -- Partial number with prefix: as typed, so only phones stored with that prefix.
+  perform pg_temp.ok(exists (select 1 from unnest(p_partial34) p where '+34 600-123-456' ~* p) and exists (select 1 from unnest(p_partial34) p where '0034 600123456' ~* p), '+34 600 finds phones stored with a prefix');
+  perform pg_temp.ok(not exists (select 1 from unnest(p_partial34) p where '600 12 34 56' ~* p), '+34 600 does not find a phone stored without prefix');
+  -- References are PREFIX-NNNN: a digit-only query never equals one (two reads are enough).
+  perform pg_temp.ok(ref_a1 ~ '^[A-Z0-9]+-[0-9]{4,}$' and ref_a2 ~ '^[A-Z0-9]+-[0-9]{4,}$' and ref_a3 ~ '^[A-Z0-9]+-[0-9]{4,}$'
+    and ref_a4 ~ '^[A-Z0-9]+-[0-9]{4,}$' and ref_a5 ~ '^[A-Z0-9]+-[0-9]{4,}$' and ref_a6 ~ '^[A-Z0-9]+-[0-9]{4,}$'
+    and ref_a7 ~ '^[A-Z0-9]+-[0-9]{4,}$' and ref_b1 ~ '^[A-Z0-9]+-[0-9]{4,}$', 'references generated by the trigger are PREFIX-NNNN');
+  perform pg_temp.ok(not (ref_a1 ~* '^217$') and not (ref_a1 ~* '^0217$'), 'a digit-only text never equals a reference');
   -- ORD-10: reference number regexes.
   perform pg_temp.ok('SUR4-0217' ~* '-0*217$', 'number 217 finds SUR4-0217');
   perform pg_temp.ok('SUR4-217' ~* '-0*217$', 'number 217 finds SUR4-217');
@@ -150,6 +169,18 @@ begin
   perform pg_temp.ok(not (ref_b1 = any(got)), 'the phone of tenant B is not returned');
   got := pg_temp.read_g(t_a, '(0034)\s*600', null);
   perform pg_temp.ok(array_length(got, 1) is null, 'text search does not use phones');
+
+  -- The app role cannot rewrite a reference, so the PREFIX-NNNN format holds from the application.
+  declare
+    v_blocked boolean := false;
+  begin
+    begin
+      update public.orders set reference = '500' where id = o_a1;
+    exception when others then
+      v_blocked := true;
+    end;
+    perform pg_temp.ok(v_blocked or not exists (select 1 from public.orders where id = o_a1 and reference = '500'), 'orders.reference is not writable by the app role');
+  end;
 
   got := pg_temp.read_g(t_a, 'folio', null);
   perform pg_temp.ok(got = array[ref_a1], 'name/company/contact/email fragment: ' || got::text);
@@ -201,7 +232,7 @@ begin
   got := pg_temp.read_g(null, 'ajeno', null);
   perform pg_temp.ok(got = '{}', 'inactive membership reads nothing of B');
   got := pg_temp.read_g(t_a, 'trabajo', null);
-  perform pg_temp.ok(cardinality(got) = 6, 'but the active membership in A works');
+  perform pg_temp.ok(cardinality(got) = 7, 'but the active membership in A works');
   reset role;
 
   -- No session: nothing.
@@ -219,7 +250,7 @@ begin
   -- The five roles of membership read the orders of their tenant.
   perform pg_temp.as_user(u_ab);
   set local role authenticated;
-  perform pg_temp.ok(cardinality(pg_temp.read_g(t_a, 'trabajo', null)) = 6, 'staff reads');
+  perform pg_temp.ok(cardinality(pg_temp.read_g(t_a, 'trabajo', null)) = 7, 'staff reads');
   perform pg_temp.ok(cardinality(pg_temp.read_g(t_b, 'trabajo', null)) = 1, 'viewer reads');
   reset role;
 

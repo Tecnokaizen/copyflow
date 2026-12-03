@@ -1,9 +1,12 @@
 /**
  * Global order search (ORD-09…ORD-12): pure server-side logic.
  *
- * Two reads, no RPC, no migration (design.md §3):
+ * Two reads, in every case, no RPC, no migration (design.md §3):
  *   P (priority): the reference equals the query, or — for digit-only queries —
  *     the reference number equals it. Never truncates silently (limit 21).
+ *     References are always `PREFIX-NNNN` (alphanumeric prefix, mandatory
+ *     hyphen), so a digit-only query never equals a whole reference: the two
+ *     conditions of P are disjoint and no third read is ever needed.
  *   G (general): reference / title / client (name, company, contact, email,
  *     phone) through the empty embed `client_search:clients()`.
  * `mergeSearchResults` joins both and computes an exact `has_more`.
@@ -29,7 +32,6 @@ export const GLOBAL_SEARCH_SELECT =
   "id, reference, title, due_at, created_at, archived_at, client:clients(name), status:order_statuses(name), store:stores(name)";
 
 const PHONE_MIN_DIGITS = 4;
-const PHONE_NATIONAL_MIN_DIGITS = 6;
 
 export type GlobalSearchQuery =
   | { ok: true; q: string }
@@ -79,29 +81,42 @@ function digitsRegex(digits: string): string {
   return [...digits].join("[^0-9]*");
 }
 
+/** A complete Spanish mobile or landline number: nine digits starting with 6, 7, 8 or 9. */
+const SPANISH_NATIONAL = /^[6-9]\d{8}$/;
+
 /**
- * Phone patterns (design.md §3). `normalize_client_phone` only strips what is
- * not a digit, so the query is reduced to digits and compared with separators
- * allowed between them.
- *   T1 = all the digits (4 or more).
- *   International query (leading `+` or `00`): also the digits without their
- *   first 1, 2 and 3 digits (country code), each only with 6 or more left.
- * At most 4 patterns; returned as regexes ready for `imatch`.
+ * Digits the phone channel searches for (design.md §3).
+ *   - `+34` or `0034` followed by a COMPLETE Spanish number (9 digits starting
+ *     with 6–9, spaces and separators allowed) is searched by its national
+ *     number, so it finds the phone stored with or without the prefix.
+ *   - Anything else is searched as typed, digits only: a partial number with a
+ *     prefix (`+34 600`), another country (`+351 …`), `00` for another country
+ *     or a bare `34600123456` (no `+`/`00`) is NOT shortened.
+ * The country prefix is never cut by length, so no foreign number or other
+ * national number is turned into a shorter pattern (`+34 600 12 34 56` can no
+ * longer match `700 12 34 56`).
+ */
+export function phoneSearchDigits(q: string): string {
+  const head = q.replace(/^[\s()]+/, "");
+  const digits = q.replace(/\D+/g, "");
+  if (head.startsWith("+") && digits.startsWith("34") && SPANISH_NATIONAL.test(digits.slice(2))) {
+    return digits.slice(2);
+  }
+  if (head.startsWith("00") && digits.startsWith("0034") && SPANISH_NATIONAL.test(digits.slice(4))) {
+    return digits.slice(4);
+  }
+  return digits;
+}
+
+/**
+ * Phone patterns: at most one, only with 4 or more digits. `normalize_client_phone`
+ * only strips what is not a digit, so the digits are compared with separators
+ * allowed between them (`imatch`, substring: partial numbers match inside the
+ * stored value).
  */
 export function buildPhonePatterns(q: string): string[] {
-  const head = q.replace(/^[\s()]+/, "");
-  const international = head.startsWith("+") || head.startsWith("00");
-  let digits = q.replace(/\D+/g, "");
-  if (international && !head.startsWith("+") && digits.startsWith("00")) digits = digits.slice(2);
-  const candidates: string[] = [];
-  if (digits.length >= PHONE_MIN_DIGITS) candidates.push(digits);
-  if (international) {
-    for (const cut of [1, 2, 3]) {
-      const national = digits.slice(cut);
-      if (national.length >= PHONE_NATIONAL_MIN_DIGITS) candidates.push(national);
-    }
-  }
-  return [...new Set(candidates)].slice(0, 4).map(digitsRegex);
+  const digits = phoneSearchDigits(q);
+  return digits.length >= PHONE_MIN_DIGITS ? [digitsRegex(digits)] : [];
 }
 
 /** Case-insensitive contains regex of a literal text. */
@@ -216,16 +231,4 @@ export function mergeSearchResults(
     results: ordered.slice(0, limit).map(({ row }) => toResult(row)),
     hasMore: ordered.length > limit,
   };
-}
-
-/**
- * P read saturated (21 rows) and the equal reference is not among them: the
- * route needs one more bounded read of the reference alone (unique per tenant).
- */
-export function needsExactReferenceRead(
-  p: readonly GlobalSearchRow[],
-  q: string,
-  fetchLimit: number = GLOBAL_SEARCH_FETCH
-): boolean {
-  return p.length >= fetchLimit && !p.some((row) => searchRank(row.reference, q) === 0);
 }
