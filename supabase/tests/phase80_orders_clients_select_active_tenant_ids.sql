@@ -58,19 +58,28 @@ begin
 
   for i in 1..4 loop
     insert into public.tenants (id, name, slug, active)
-      values (tids[i], 'phase80 t' || i, 'phase80t' || i, i <> 4);
-    st := gen_random_uuid();
+      values (tids[i], 'phase80 t' || i, 'phase80t' || i, true);
     insert into public.order_statuses (id, tenant_id, name, code, active, sort_order, is_initial, is_ready, is_closed, is_cancelled)
-      values (st, tids[i], 'Recibido', 'received', true, 1, true, false, false, false);
-    insert into public.clients (tenant_id, name) values (tids[i], 'Cliente phase80 t' || i || ' 1'), (tids[i], 'Cliente phase80 t' || i || ' 2');
-    insert into public.orders (tenant_id, title, status_id)
-      values (tids[i], 'Pedido phase80 t' || i || ' 1', st), (tids[i], 'Pedido phase80 t' || i || ' 2', st), (tids[i], 'Pedido phase80 t' || i || ' 3', st);
+      values (gen_random_uuid(), tids[i], 'Recibido', 'received', true, 1, true, false, false, false);
   end loop;
 
   insert into public.memberships (tenant_id, user_id, role, active) values
     (t1, ua, 'staff', true),
     (t1, ub, 'owner', true), (t2, ub, 'owner', true), (t3, ub, 'owner', false), (t4, ub, 'owner', true),
     (t1, ud, 'staff', false);
+
+  -- Los triggers de actividad exigen sesión: los datos se crean como ub (propietario de los cuatro tenants).
+  perform pg_temp.as_user(ub);
+  for i in 1..4 loop
+    select id into st from public.order_statuses where tenant_id = tids[i] and code = 'received';
+    insert into public.clients (tenant_id, name, created_by)
+      values (tids[i], 'Cliente phase80 t' || i || ' 1', ub), (tids[i], 'Cliente phase80 t' || i || ' 2', ub);
+    insert into public.orders (tenant_id, title, status_id, created_by)
+      values (tids[i], 'Pedido phase80 t' || i || ' 1', st, ub), (tids[i], 'Pedido phase80 t' || i || ' 2', st, ub), (tids[i], 'Pedido phase80 t' || i || ' 3', st, ub);
+  end loop;
+  -- t3: membresía de ub inactiva; t4: tenant inactivo; ud: membresía inactiva en t1 (creadas así arriba).
+  update public.tenants set active = false where id = t4;
+  perform pg_temp.as_user(null);
 
   -- 1. Equivalencia con is_active_tenant_member para cada identidad (filas visibles por RLS frente a la definición).
   for j in 1..5 loop
@@ -121,11 +130,13 @@ begin
   perform pg_temp.as_user(ua); set local role authenticated;
   select count(*) into n_before from public.orders where tenant_id = t1;
   reset role;
+  perform pg_temp.as_user(ub);
   update public.memberships set active = false where tenant_id = t1 and user_id = ua;
   perform pg_temp.as_user(ua); set local role authenticated;
   select count(*) into n_after from public.orders where tenant_id = t1;
   reset role;
   perform pg_temp.ok(n_before = 3 and n_after = 0, 'revocar la membresía deja a a sin pedidos de t1');
+  perform pg_temp.as_user(ub);
   update public.memberships set active = true where tenant_id = t1 and user_id = ua;
   update public.tenants set active = false where id = t1;
   perform pg_temp.as_user(ua); set local role authenticated;
@@ -134,6 +145,7 @@ begin
   select count(*) into n_after from public.clients where tenant_id = t1;
   perform pg_temp.ok(n_after = 0, 'desactivar el tenant oculta sus clientes');
   reset role;
+  perform pg_temp.as_user(ub);
   update public.tenants set active = true where id = t1;
   perform pg_temp.as_user(ua); set local role authenticated;
   perform pg_temp.ok((select count(*) from public.orders where tenant_id = t1) = 3, 'reactivar devuelve el acceso');
