@@ -140,74 +140,82 @@ describe("order print document", () => {
 });
 
 describe("quote print document", () => {
-  it("prints the customer sheet without notes, assignee, prices or conversion", () => {
+  const header = {
+    title: "2 < 5 vinilos",
+    description: '<p>Acabado <strong>mate</strong> <a href="https://cliente.test/ref">referencia</a></p>',
+    terms: null,
+    issue_date: "2026-03-15",
+    valid_until: "2026-04-01",
+    currency: "EUR",
+    prices_include_tax: false,
+    billing_name: "Sol Salud",
+    contact_name: "Marta",
+    tax_id: "B87654321",
+    billing_address: null,
+    contact_email: "marta@sol.test",
+    contact_phone: "611111111",
+  };
+  const version = {
+    version_number: 1,
+    state: "sent" as const,
+    subtotal: "100.00",
+    tax_total: "21.00",
+    total: "121.00",
+    tax_breakdown: [{ tax_rate: "21", subtotal: "100.00", tax_amount: "21.00", total: "121.00" }],
+  };
+
+  it("prints the customer sheet without internal notes, assignee or conversion (QUO-07 adds lines and totals)", () => {
     const model = quotePrintModel(
       {
         reference: "P-014",
-        title: "2 < 5 vinilos",
-        description:
-          '<p>Acabado <strong>mate</strong> <a href="https://cliente.test/ref">referencia</a></p>',
-        notes: "SECRETO INTERNO",
-        valid_until: "2026-04-01",
-        created_at: "2026-03-15T10:00:00.000Z",
         statusName: "Enviado",
         serviceName: "Vinilo",
-        assigneeName: "Responsable oculto",
-        convertedOrderReference: "DEMO-0999",
-        client: {
-          name: "Clínica Sol",
-          company_name: "Sol Salud",
-          contact_name: "Marta",
-          tax_id: "B87654321",
-          email: "marta@sol.test",
-          phone: "611111111",
-        },
+        version,
+        header,
+        items: [],
       },
-      {
-        files: ["fachada.pdf"],
-        branding,
-        timeZone: "Europe/Madrid",
-      }
+      { files: ["fachada.pdf"], branding }
     );
     const html = renderToStaticMarkup(createElement(QuotePrintDocument, { model }));
 
-    assert.equal(model.documentTitle, "Presupuesto P-014 — Clínica Sol");
+    assert.equal(model.documentTitle, "Presupuesto P-014 — Sol Salud");
     assert.match(html, /Taller Norte/);
     assert.match(html, /src="\/api\/tenant\/logo"/);
     assert.match(html, /2 &lt; 5 vinilos/);
     assert.match(html, /<strong>mate<\/strong>/);
     assert.match(html, /Válido hasta/);
     assert.match(html, /2026/);
-    assert.match(html, /Enviado/);
+    assert.match(html, /Enviado · versión 1/);
     assert.match(html, /Vinilo/);
     assert.match(html, /B87654321/);
     assert.match(html, /marta@sol\.test/);
     assert.match(html, /1 archivo/);
     assert.match(html, /fachada\.pdf/);
+    // QUO-07 (deliberate change from the original control sheet): totals are printed.
+    assert.match(html, /Subtotal sin IVA/);
+    assert.match(html, /121,00 EUR/);
     assert.equal(html.includes("SECRETO INTERNO"), false);
     assert.equal(html.includes("Responsable oculto"), false);
     assert.equal(html.includes("DEMO-0999"), false);
-    assert.equal(html.includes("Subtotal"), false);
-    assert.equal(html.includes("IVA"), false);
     assert.equal(html.includes("Actividad"), false);
-    assert.equal(JSON.stringify(model).includes("SECRETO INTERNO"), false);
   });
 
   it("omits validity when valid_until is empty", () => {
     const model = quotePrintModel(
       {
         reference: "P-001",
-        description: "<p>Texto</p>",
-        valid_until: null,
-        created_at: "2026-03-15T10:00:00.000Z",
         statusName: "Borrador",
-        client: { name: "Ana" },
+        fallbackClientName: "Ana",
+        version: null,
+        header: { ...header, valid_until: null, billing_name: null, description: "<p>Texto</p>" },
+        items: [],
       },
-      { files: [], branding, timeZone: "Europe/Madrid" }
+      { files: [], branding }
     );
     const html = renderToStaticMarkup(createElement(QuotePrintDocument, { model }));
     assert.equal(html.includes("Válido hasta"), false);
     assert.match(html, /0 archivos/);
+    assert.match(html, /Ana/);
   });
 });
 
@@ -269,8 +277,10 @@ describe("print routes", () => {
     assert.match(layout, /notFound\(\)/);
     assert.match(detail, /Imprimir presupuesto/);
     assert.match(detail, /\/quotes\/\$\{detail\.quote\.id\}\/print/);
-    assert.match(loader, /company_name, contact_name, tax_id, email, phone/);
-    assert.equal(loader.includes("quote.notes"), true);
+    // QUO-07: one embedded read of quote, client, current version, lines and count.
+    assert.match(loader, /QUOTE_PRINT_SELECT/);
+    assert.match(loader, /quotes_current_version_fk/);
+    assert.equal(loader.includes("quote.notes"), false);
     assert.equal(css.includes("size: A4"), true);
     assert.match(css, /\.print-toolbar[\s\S]*display:\s*none/);
     assert.equal(page.includes("· Gestcopy"), false);

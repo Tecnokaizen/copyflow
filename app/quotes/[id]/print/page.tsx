@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { forbidden, notFound } from "next/navigation";
-import { QuotePrintDocument } from "@/components/print/quote-print-document";
+import {
+  QuotePrintDocument,
+  QuotePrintUnavailable,
+} from "@/components/print/quote-print-document";
 import "@/components/print/print.css";
 import { loadQuotePrint } from "@/lib/print/load-quote";
 
@@ -25,7 +28,12 @@ export default async function QuotePrintPage({ params }: PageProps) {
   const { id } = await params;
   const loaded = await loadQuotePrint(id);
   if (loaded.status === "denied") forbidden();
-  if (loaded.status !== "ok") notFound();
+  if (loaded.status === "not_found") notFound();
+  // QUO-07: recoverable error (HTTP 200): no partial document, no print
+  // toolbar, no automatic printing; only a retry of the same address.
+  if (loaded.status === "unavailable") {
+    return <QuotePrintUnavailable retryHref={`/quotes/${encodeURIComponent(id)}/print`} />;
+  }
 
   return <QuotePrintDocument model={loaded.model} />;
 }

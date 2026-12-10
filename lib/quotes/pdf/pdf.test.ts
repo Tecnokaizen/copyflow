@@ -7,6 +7,8 @@ import { quoteDocumentModel, documentMoney, documentNumber, documentUnitPrice } 
 import { renderQuotePdf } from "./render";
 import { generateQuotePdf, type PdfHead, type PdfProvider } from "./generate";
 import { PDFName, PDFDict, PDFString } from "pdf-lib";
+import { readFileSync } from "node:fs";
+import { drawnLines, drawnRules, type DrawnLine } from "./pdf-inspect";
 
 describe("authoritative commercial PDF", () => {
   it("renders frozen rich footer marks, safe links and numbering on every page deterministically", async () => {
@@ -214,5 +216,75 @@ describe("PDF partial failure and idempotency orchestration", () => {
   it("expired reservations cannot be completed or revived",async()=>{
     const f=fake();const reserve=f.provider.reserve;f.provider.reserve=async(size)=>({...await reserve(size),upload_expires_at:"2000-01-01"});
     await assert.rejects(generateQuotePdf(f.provider),/expirada/);assert.equal(f.stats().puts,0);assert.equal(f.stats().finishes,0);
+  });
+});
+
+// QUO-08: the divider of each line comes after its complete description.
+describe("QUO-08 line dividers in the official PDF", () => {
+  const LONG = "Descripción larga de la partida que ocupa varias líneas para comprobar dónde cae el separador respecto al texto completo. ";
+  async function render(items: ReturnType<typeof quoteDocumentModel>["items"]) {
+    const f = anfreFixture();
+    const model = { ...quoteDocumentModel(f.reference, f.version, f.items), items };
+    const pdf = await PDFDocument.load(await renderQuotePdf(model));
+    return { pdf, pages: pdf.getPages().map((page) => ({ lines: drawnLines(pdf, page), rules: drawnRules(pdf, page) })) };
+  }
+  function baseItems() {
+    const f = anfreFixture();
+    return quoteDocumentModel(f.reference, f.version, f.items).items;
+  }
+  const yOf = (lines: DrawnLine[], text: string) => {
+    const found = lines.filter((line) => line.text.includes(text));
+    assert.ok(found.length, `text not drawn: ${text}`);
+    return found;
+  };
+
+  it("Partida con descripción en el PDF: the divider is below the last description line and above the next line", async () => {
+    const items = baseItems().map((item, index) => index === 0 ? { ...item, description: `<p>${LONG.repeat(2)}FIN-DESCRIPCION</p>` } : item);
+    const { pages: [page] } = await render(items);
+    const lastDescription = Math.min(...yOf(page.lines, "FIN-DESCRIPCION").map((line) => line.y));
+    const firstConcept = Math.max(...yOf(page.lines, "Roll Up").map((line) => line.y));
+    const secondConcept = Math.max(...yOf(page.lines, "Block notas A5").map((line) => line.y));
+    const between = (low: number, high: number) => page.rules.filter((rule) => rule.y > low && rule.y < high);
+    assert.equal(between(lastDescription, firstConcept).length, 0, "no divider between the concept and its description");
+    assert.equal(between(secondConcept, lastDescription).length, 1, "exactly one divider after the description, before the next line");
+  });
+
+  it("Partida sin descripción: the divider follows the row", async () => {
+    const { pages: [page] } = await render(baseItems());
+    const concepts = ["Roll Up", "Block notas A5", "Identificadores", "Cartulina"].map((text) => Math.max(...yOf(page.lines, text).map((line) => line.y)));
+    for (let index = 0; index + 1 < concepts.length; index++) {
+      assert.equal(page.rules.filter((rule) => rule.y < concepts[index] && rule.y > concepts[index + 1]).length, 1, `one divider after line ${index + 1}`);
+    }
+    const subtotal = Math.max(...yOf(page.lines, "Subtotal sin IVA").map((line) => line.y));
+    assert.equal(page.rules.filter((rule) => rule.y < concepts[3] && rule.y > subtotal).length, 1, "the last line is closed too");
+  });
+
+  it("Descripción que continúa en otra página: no text lost and the divider after the end of the description", async () => {
+    // A description longer than the rest of the page: react-pdf has to split it.
+    const filler = Array.from({ length: 2 }, (_, index) => ({ ...baseItems()[index % 4], id: `f${index}`, position: index + 1 }));
+    const long = { ...baseItems()[0], id: "long", position: 3, concept: "PARTIDA-LARGA", description: `<p>INICIO-DESC ${LONG.repeat(60)}FIN-DESC</p>` };
+    const next = { ...baseItems()[1], id: "next", position: 4, concept: "SIGUIENTE-PARTIDA" };
+    const { pages } = await render([...filler, long, next]);
+    assert.ok(pages.length >= 2);
+    const all = pages.flatMap((page) => page.lines.map((line) => line.text)).join(" ");
+    assert.match(all, /INICIO-DESC/);
+    assert.match(all, /FIN-DESC/);
+    const startPage = pages.findIndex((page) => page.lines.some((line) => line.text.includes("INICIO-DESC")));
+    const endPage = pages.findIndex((page) => page.lines.some((line) => line.text.includes("FIN-DESC")));
+    assert.ok(endPage > startPage, "the description continues on the next page");
+    const end = pages[endPage];
+    const endY = Math.min(...yOf(end.lines, "FIN-DESC").map((line) => line.y));
+    const nextY = Math.max(...yOf(end.lines, "SIGUIENTE-PARTIDA").map((line) => line.y));
+    assert.equal(end.rules.filter((rule) => rule.y < endY && rule.y > nextY).length, 1);
+    const start = pages[startPage];
+    const startY = Math.max(...yOf(start.lines, "INICIO-DESC").map((line) => line.y));
+    assert.equal(start.rules.filter((rule) => rule.y < startY).length, 0, "no divider under the first part of a description that continues");
+  });
+
+  it("PDF ya emitido: a version with an official PDF is served from storage before any render", () => {
+    const server = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+    const replay = server.indexOf("if (version.pdf_file_id)");
+    assert.ok(replay > 0 && replay < server.indexOf("renderQuotePdf(model"), "the stored file is returned before rendering");
+    assert.match(server.slice(replay, server.indexOf("renderQuotePdf(model")), /return \{ file: publicPdfFile\(file\), replayed: true \}/);
   });
 });
