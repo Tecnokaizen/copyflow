@@ -15,12 +15,12 @@ Estado de `main` a 02/12/2026 tras la integración ordenada de SDD-035 (#198, #1
 | 3 | `auth-session` | P0 | Sí (M02) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | OQ-34 | Fusionar #202 |
 | 4 | `access-control` | P0 | Sí (M06) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | OQ-34 | Fusionar #202 |
 | 5 | `orders-core` | P0 | Sí (M08, M16) | Sí (`main`) | 6 | 5 PASS · 1 parcial (ORD-01) | App y BD | OQ-20, OQ-21 | Change `add-order-unarchive-and-balance-guard` (Carril C) |
-| 6 | `orders-finance` | P0 | Sí (M09) | Sí (`main`) | 4 | 4 PASS | App y BD | OQ-22 | Ídem |
+| 6 | `orders-finance` | P0 | Sí (M09) | Sí (`main`) | 8 | FIN-01…04 PASS; FIN-05…08 PASS con evidencias del protocolo C (C4 pendiente); escenarios QUO-09 de FIN-06 PASS (10/12/2026) | App y BD | OQ-22 | C4: impresión física en SUR4 |
 | 7 | `ops-release` | P0 | Sí (M22) | Sí (`main`) | 7 | 7 PASS en CI; backup real sin verificar | Interlock en app; runner no observable | OQ-31, OQ-33, OQ-37 | Decidir OQ-33 (suites fuera de CI) y OQ-37 (restauración real); changes propuestos en #203 |
 | 8 | `billing-plans` | P1 | Sí (M04, M05) | Sí (`main`) | 9 | 8 PASS · 1 parcial (BIL-03) | App y BD; modo Stripe sin confirmar | OQ-01, 02, 07, 08, 13…18 | Reconciliación Live de solo lectura hecha (OQ-13/14, en #203); Stripe Test pendiente de acceso de Ruben; changes de impagos propuestos en `main` (#199, sin implementar) |
 | 9 | `onboarding` | P1 | Sí (M03) | Sí (`main`) | 4 | 4 PASS | App y BD | OQ-05 | Change `add-abandoned-checkout-expiry` propuesto en `main` (#199, sin implementar) |
 | 10 | `files-storage` | P1 | Sí (M11) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | OQ-06 | Fusionar #202 |
-| 11 | `quotes` | P1 | Sí (M12) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | — | Fusionar #202 |
+| 11 | `quotes` | P1 | Sí (M12) | Sí (`main`) | 9 | QUO-01…06 PASS (run 46917402187); QUO-07…09 PASS (CI de #222 y #224, 10/12/2026) | App desplegada: QUO-07/08 en `dpl_GL8BcwDarB2ZuoW3uyceL58qPcKW`, QUO-09 en `dpl_hnvP8QdgAwwjavst56CY7hW3nRa2` (10/12/2026) | — | — |
 | 12 | `clients` | P1 | Sí (M13) | No en `main` (propuesta en #202) | 5 propuestos | Sin registrar hasta fusionar | — | — | Fusionar #202 |
 | 13 | `team-operative` | P1 | Sí (M07) | No en `main` (propuesta en #202) | 5 propuestos | Sin registrar hasta fusionar | — | OQ-33 | Fusionar #202 |
 | 14 | `orders-collaboration` | P2 | Sí (M10) | No en `main` (propuesta en #202) | 6 propuestos | Sin registrar hasta fusionar | — | — | Fusionar #202 |
@@ -32,5 +32,5 @@ Estado de `main` a 02/12/2026 tras la integración ordenada de SDD-035 (#198, #1
 
 **Notas.**
 - «Propuesta en PR» no es vigente: lo vigente es `openspec/specs/` en `main`. Las filas 3, 4 y 10–17 pasan a «`main`» cuando se fusione #202.
-- Cifras de requisitos en `main`: TEN 7, SCY 7, ORD 6, FIN 4, OPS 7, BIL 9, ONB 4. Propuestos en #202: AUTH 6, ACC 6, FIL 6, QUO 6, CLI 5, TEM 5, CAT 6, COL 6, ACT 5, KIO 6.
+- Cifras de requisitos en `main`: TEN 7, SCY 7, ORD 6, FIN 8, OPS 7, BIL 9, ONB 4, QUO 9 (filas de `orders-finance` y `quotes` actualizadas el 10/12/2026 al archivar `fix-quote-print-items-and-separator` y `add-quote-footer-center-alignment`, SDD-053; el resto de filas mantiene el estado de 02/12/2026). Propuestos en #202: AUTH 6, ACC 6, FIL 6, QUO 6, CLI 5, TEM 5, CAT 6, COL 6, ACT 5, KIO 6.
 - Ninguna capacidad figura como «Production» por estar archivada: la disponibilidad sale de cada matriz de evidencias.

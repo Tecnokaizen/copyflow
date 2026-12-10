@@ -112,6 +112,21 @@ Gestcopy SHALL show the outstanding balance on the customer receipt exactly once
 - **WHEN** a member opens the work sheet of an order
 - **THEN** it keeps showing its three amount rows with their existing labels
 
+#### Scenario: Pie centrado en el resguardo
+- **GIVEN** a tenant whose current quote footer has a centered paragraph
+- **WHEN** a member opens a customer receipt
+- **THEN** the lines of that paragraph are centered, the other footer lines are aligned left, and the amounts block, `FALTA POR PAGAR`, the note and the number of pages are the same as with the footer aligned left
+
+#### Scenario: Pie cambiado después de un resguardo
+- **GIVEN** a receipt opened while the footer was aligned left
+- **WHEN** the footer is centered and the receipt is opened again
+- **THEN** the new receipt uses the current footer with its centered paragraph
+
+#### Scenario: Pie sin alineación
+- **GIVEN** a tenant whose footer has no centered paragraph
+- **WHEN** a member opens a customer receipt
+- **THEN** every footer line is aligned left as before this change
+
 ### Requirement: FIN-07 Sin resguardo con importes no fiables
 Gestcopy MUST NOT generate a customer receipt when the amounts cannot be read or are not reliable as defined in FIN-08, and SHALL answer HTTP 503 with a minimal HTML page offering a retry and no PDF instead. An order that does not exist in the session tenant MUST keep answering 404 without reading its amounts.
 
