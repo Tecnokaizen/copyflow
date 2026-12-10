@@ -2,7 +2,7 @@
 
 - [x] 1.1 Revisión técnica del arquitecto (N1): NO-GO de SDD-046 sobre `6ec585d` atendido; revisión favorable condicionada del SHA corregido `7cf45bc` (SDD-047, 10/12/2026), condiciones atendidas en esta rama
 - [x] 1.2 Autorización de Ruben (N2, RLS): SDD-045, solo implementación y pruebas en entornos aislados
-- [x] 1.2b Autorización expresa de Ruben para Staging (SDD-048, 10/12/2026): aplicar solo `20261204130000` en `fmmfsbhcwxkaszrrarpw`, validar y, si falla una garantía, rollback y reparación del historial. Sin merge ni Production
+- [x] 1.2b Autorización expresa de Ruben para Staging (SDD-048, 10/12/2026): aplicar solo `20261204130000` en Supabase Staging (`gestcopy-staging`), validar y, si falla una garantía, rollback y reparación del historial. Sin merge ni Production
 
 ## 2. Medición adicional previa (sin migración)
 

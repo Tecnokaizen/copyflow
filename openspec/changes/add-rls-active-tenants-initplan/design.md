@@ -76,7 +76,7 @@ Procedimiento de aplicación (cada paso requiere su autorización; ninguno ejecu
 ## Revisión y autorización
 
 - **N1 (arquitecto), SDD-047, 10/12/2026:** revisión favorable condicionada del candidato corregido `7cf45bc`, con código, CI y log `SCY10-CYCLE: PASS` verificados directamente en GitHub. Condiciones previas a aplicar: corregir la contradicción inicial de este documento sobre el estado de implementación, actualizar la tarea 2.1b (no crear otro proyecto Supabase por ahora), confirmar SHA y CI verde, verificar catálogo, permisos, definiciones e historial de Staging y comprobar que no hay otras migraciones pendientes.
-- **N2 (Ruben), SDD-048, 10/12/2026:** autorización expresa para aplicar **solo** `20261204130000_orders_clients_select_active_tenant_ids_v1.sql` en Staging (`fmmfsbhcwxkaszrrarpw`), validar (phase80, `EXPLAIN ANALYZE`, E2E de regresión) y, si falla una garantía, ejecutar el rollback y reparar el historial. No autoriza el merge, Production, el ciclo destructivo de CI en Staging ni ampliar el alcance. #212 sigue en NO-GO.
+- **N2 (Ruben), SDD-048, 10/12/2026:** autorización expresa para aplicar **solo** `20261204130000_orders_clients_select_active_tenant_ids_v1.sql` en Supabase Staging (`gestcopy-staging`), validar (phase80, `EXPLAIN ANALYZE`, E2E de regresión) y, si falla una garantía, ejecutar el rollback y reparar el historial. No autoriza el merge, Production, el ciclo destructivo de CI en Staging ni ampliar el alcance. #212 sigue en NO-GO.
 
 ## Estados (SDD-046)
 

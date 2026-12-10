@@ -1,4 +1,4 @@
-SCY-10 · Staging (fmmfsbhcwxkaszrrarpw, gestcopy-staging, PostgreSQL 17.11) · estado previo a la aplicación
+SCY-10 · Staging (proyecto Supabase gestcopy-staging, PostgreSQL 17.11) · estado previo a la aplicación
 Capturado en solo lectura el 2026-12-10T13:58:12Z (SDD-048, fase 1).
 
 Historial de migraciones (supabase_migrations.schema_migrations)
