@@ -1,0 +1,79 @@
+SCY-10 · Aplicación en Staging (proyecto Supabase gestcopy-staging, PostgreSQL 17.11) · 10/12/2026
+Autorización: SDD-048 (Ruben, expresa, solo Staging, solo 20261204130000). Revisión N1: SDD-047.
+SHA del candidato: b413f07 (migración idéntica a la revisada en 7cf45bc: sha256 6046388cf68536cdf99639704917198cfc0779ee5900161c0c0b0ba1587e370d).
+Release gate de b413f07: App, Database (phase80 y ciclo SCY10-CYCLE: PASS), Specs, Backup recovery B1.3 y kiosk-database en success
+  (run https://github.com/Tecnokaizen/copyflow/actions/runs/48564138868).
+No se ejecutó el ciclo destructivo de CI en Staging. No se fusionó #218. Production no se tocó.
+
+1. PREPARACIÓN (solo lectura) — evidence/staging_estado_previo.txt
+- Historial: 95 filas, idéntico a supabase/migrations/ de main; la única versión pendiente era 20261204130000. Recomprobado justo antes de aplicar (14:16Z): sin cambios.
+- Precondiciones de la migración verificadas en el catálogo real.
+
+2. APLICACIÓN — 2026-12-10 ~14:17Z
+- Método: el contenido exacto del fichero de migración, con su BEGIN/COMMIT, y la inserción de la fila de historial
+  (version 20261204130000, name orders_clients_select_active_tenant_ids_v1, statements = [contenido del fichero]) dentro de la
+  misma transacción, antes del COMMIT: equivale a 'supabase db push' de una sola migración. No se aplicó ninguna otra.
+- Resultado: sin errores; precondiciones y poscondiciones de la propia migración superadas.
+- Verificación posterior (14:17:34Z):
+  · Historial: 96 filas; fila 20261204130000 con 1 sentencia cuyo md5 (4bc621dd40689609718b421ab07971b4) es el del fichero del repositorio.
+  · active_tenant_ids(): propietario postgres, SECURITY DEFINER, STABLE, search_path="", ACL {postgres,authenticated,service_role}=X, sin PUBLIC, anon sin EXECUTE, una sola firma.
+  · orders_select_member y clients_select_member: (tenant_id = ANY ((SELECT active_tenant_ids() AS active_tenant_ids)::uuid[])), SELECT, PERMISSIVE, {authenticated}, sin WITH CHECK.
+  · Políticas de INSERT y UPDATE de orders y clients: idénticas al estado previo (USING y WITH CHECK).
+  · is_tenant_member e is_active_tenant_member: md5 de la definición idéntico al previo. RLS de orders y clients sin cambios.
+
+3. VALIDACIÓN
+3.1 phase80 (supabase/tests/phase80_orders_clients_select_active_tenant_ids.sql) ejecutada en Staging sobre el catálogo real, en una
+    transacción descartada al terminar: PASS (todas las aserciones: equivalencia con is_active_tenant_member, aislamiento, revocación de
+    membresía y de tenant, permisos y forma de la función, anon sin lectura, escritura intacta, InitPlan). Sin residuos: 0 tenants,
+    usuarios, pedidos o clientes de phase80 después.
+3.2 Equivalencia sobre los datos reales de Staging: filas visibles por RLS (rol authenticated) para los 17 usuarios con membresía y un
+    usuario sin membresía, antes (14:08–14:11Z) y después (14:17Z) de aplicar. Recuento y md5 de los ids de pedidos, recuento de
+    clientes por tenant: IDÉNTICOS en los 18 casos.
+
+| Identidad | Pedidos antes / después | md5 ids pedidos | Clientes antes / después | Clientes por tenant |
+|---|---|---|---|---|
+| sin membresía | 0 / 0 | = | 0 / 0 | = |
+| usuario 02 | 9 / 9 | = | 1 / 1 | = |
+| usuario 03 | 8 / 8 | = | 0 / 0 | = |
+| usuario 04 | 8 / 8 | = | 0 / 0 | = |
+| usuario 05 | 0 / 0 | = | 0 / 0 | = |
+| usuario 06 | 141 / 141 | = | 531 / 531 | = |
+| usuario 07 | 0 / 0 | = | 45370 / 45370 | = |
+| usuario 08 | 8 / 8 | = | 0 / 0 | = |
+| usuario 09 | 0 / 0 | = | 0 / 0 | = |
+| usuario 10 | 0 / 0 | = | 0 / 0 | = |
+| usuario 11 | 141 / 141 | = | 531 / 531 | = |
+| usuario 12 | 0 / 0 | = | 0 / 0 | = |
+| usuario 13 | 0 / 0 | = | 0 / 0 | = |
+| usuario 14 | 0 / 0 | = | 0 / 0 | = |
+| usuario 15 | 8 / 8 | = | 0 / 0 | = |
+| usuario 16 | 8 / 8 | = | 0 / 0 | = |
+| usuario 17 | 0 / 0 | = | 0 / 0 | = |
+| usuario 18 | 0 / 0 | = | 1 / 1 | = |
+
+    Antes de aplicar, el recuento de clientes de un solo usuario tardaba ≈ 21 s, y el de todos los usuarios en una sentencia superó
+    el statement_timeout; después, los 18 en una sola sentencia sin incidencias.
+3.3 EXPLAIN (ANALYZE, BUFFERS) antes y después
+ANTES (política is_tenant_member(tenant_id)), 2026-12-10 ~14:05-14:13Z, rol authenticated con request.jwt.claim.sub del owner del tenant
+A) count(*) de clients, owner de e2e-import (45.370 clientes visibles de 45.903): Index Only Scan clients_tenant_contact_name_idx, Filter: is_tenant_member(tenant_id), Rows Removed by Filter: 532, Buffers shared hit=186151, Execution Time 21487.259 ms
+B) búsqueda de clientes en e2e-import (name ~* 'garcia' OR email ~* 'garcia', order by name limit 21; 0 filas): Seq Scan on clients, Filter: tenant_id = … AND is_tenant_member(tenant_id) AND (…), Rows Removed by Filter: 45903, Buffers shared hit=182276 read=1485, Execution Time 16062.513 ms
+C) búsqueda de pedidos con cliente en e2e (reference/title/cliente ~* 'e2e', order by due_at desc nulls last, created_at desc, id limit 21; 21 de 141): Index Scan orders_client_idx Filter: is_tenant_member(tenant_id) (141 filas, 49 ms) + Index Scan clients_pkey Filter: … AND is_tenant_member(tenant_id) loops=141, Buffers shared hit=1529, Execution Time 129.106 ms
+
+DESPUÉS (tenant_id = ANY ((SELECT active_tenant_ids()))::uuid[]), 2026-12-10 ~14:19Z, mismas consultas y usuarios
+A) count(*) de clients (45.370 visibles): InitPlan 1 (Result, 419 buffers) + Index Only Scan clients_tenant_contact_name_idx, Index Cond: tenant_id = ANY ((InitPlan 1).col1), Buffers shared hit=4032, Execution Time 11.150 ms   (antes 21.487 ms, 186.151 buffers)
+B) búsqueda de clientes en e2e-import (0 filas): InitPlan 1 + Index Scan clients_tenant_name_idx, Index Cond: tenant_id = ANY ((InitPlan 1).col1) AND tenant_id = …, Filter: name ~* … OR email ~* …, Rows Removed by Filter: 45370, Buffers shared hit=38024, Execution Time 1524.716 ms   (antes 16.062 ms). El coste restante es la expresión regular sobre 45.370 filas, no RLS (R1).
+C) búsqueda de pedidos con cliente en e2e (21 de 141): InitPlan 1 (orders) e InitPlan 2 (clients), Merge Left Join acotado por tenant en ambos lados, Buffers shared hit=955 read=2, Execution Time 8.929 ms   (antes 129 ms)
+3.4 E2E de regresión (workflow E2E staging, ref main 8bd38ca, mismo código que el desplegado en Staging):
+    · Antes de aplicar (referencia): run 48562549094 — success.
+    · Después de aplicar: run 48566374958 — success: orders, files, payment, ciclo de presupuestos y privacidad de PDF comerciales.
+3.5 Avisos de seguridad de Supabase tras aplicar: aparece active_tenant_ids() en 'authenticated_security_definer_function_executable',
+    igual que is_tenant_member e is_active_tenant_member (mismo patrón, D3): la política la necesita y solo devuelve los tenants del
+    propio usuario. No aparece en el aviso equivalente para anon.
+
+4. ROLLBACK
+No ha sido necesario: ninguna garantía falló. Sigue disponible: supabase/rollbacks/20261204130000_orders_clients_select_active_tenant_ids_v1.sql
+y borrar la fila 20261204130000 de supabase_migrations.schema_migrations (equivale a 'migration repair --status reverted').
+
+5. ESTADO FINAL DE STAGING
+Migración 20261204130000 aplicada y registrada; políticas SELECT de orders y clients con active_tenant_ids(); resto intacto.
+Production: sin cambios (no autorizado).

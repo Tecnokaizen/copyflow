@@ -1,0 +1,24 @@
+u1: IGUAL
+   actual : t1:50000/45000 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=50000 
+   initplan: t1:50000/45000 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=50000 
+u2: IGUAL
+   actual : t1:50000/45000 t2:50000/45000 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=100000 
+   initplan: t1:50000/45000 t2:50000/45000 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=100000 
+u3: IGUAL
+   actual : t1:0/0 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=0 
+   initplan: t1:0/0 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=0 
+u4: IGUAL
+   actual : t1:0/0 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=0 
+   initplan: t1:0/0 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=0 
+sin_sesion: IGUAL
+   actual : t1:0/0 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=0 
+   initplan: t1:0/0 t2:0/0 t3:0/0 t4:0/0 t5:0/0 total_sin_filtro_orders=0 
+revocación u1 (current): 0 filas visibles
+revocación u1 (initplan): 0 filas visibles
+tenant t2 desactivado, u2 (current): 0 filas de t2 visibles
+tenant t2 desactivado, u2 (initplan): 0 filas de t2 visibles
+--- permisos de la función candidata
+anon puede ejecutar: false|authenticated puede ejecutar: true|security definer: true|search_path: search_path=""|volatilidad: s
+--- anon: lectura directa de orders (sin política para anon)
+ERROR:  permission denied for table orders
+RESULTADO GLOBAL equivalencia = true
