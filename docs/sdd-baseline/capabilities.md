@@ -10,12 +10,14 @@
 | Despliegue Production | `dpl_En6qsvExk…`, app y base de datos con SEC-2 aplicada |
 | Migraciones | 95; cabeza `20261129220000_invitation_token_server_only_v1` |
 | Paridad Git = Staging = Production | Sí; hash `ae77a11f4c03497a851ceebdfedfaba5` sobre `versión_nombre` |
+| Última ejecución de CI registrada como verificación | Release gate, run 46917402187 sobre `f3084b1` (02/12/2026) |
+| Baseline inicial transversal | 17 capacidades con spec vigente en `openspec/specs/` y 101 requisitos; certificación en `baseline-certification.md` |
 
 Toda baseline de comportamiento se redacta sobre un commit de `main` y lo registra; se reverifica si `main` avanza sobre esa zona.
 
 ## 2. Las 17 capacidades
 
-«Carril» indica con qué trabajo arranca cada una: **A** P0 y piloto, **B** monetización y onboarding (no espera a A), **C** correcciones funcionales, *demanda* = baseline al primer uso. Cobertura inicial de todas: **Sin spec**.
+«Carril» indica con qué trabajo arranca cada una: **A** P0 y piloto, **B** monetización y onboarding (no espera a A), **C** correcciones funcionales, *demanda* = baseline al primer uso. El estado de cobertura de cada una está en `coverage.md`.
 
 | # | Capacidad | Prefijo | Prio | Carril | Módulos | Regla de la que es dueña |
 |---|---|---|---|---|---|---|
@@ -54,6 +56,8 @@ Toda baseline de comportamiento se redacta sobre un commit de `main` y lo regist
 
 *Sin spec* (nada archivado) → *Parcial* (baseline mínima archivada, matriz con evidencias, preguntas abiertas clasificadas) → *Completa* (módulos del alcance cubiertos y verificación registrada por requisito).
 
+Tras SDD-036 las 17 capacidades están en *Parcial*; ninguna está en *Completa*. *Parcial* acredita que lo especificado está vinculado a evidencia, no que la capacidad esté cubierta de forma exhaustiva.
+
 El estado vigente de las 17 capacidades está en `coverage.md` (inventariada, especificada, verificada, Production); se actualiza en la PR que archiva cada baseline.
 
 ## 3. Niveles de aprobación
@@ -89,3 +93,12 @@ Las migraciones en Production exigen autorización independiente, backup B1.3 ve
 - **Regla de entrada:** antes del primer change de una capacidad *Sin spec*, se archiva su baseline mínima con solo los requisitos que el change modifica o de los que depende.
 - **Coordinación entre carriles:** si dos changes comparten spec, ficheros o migraciones, se declara en la PR (campo «Solapes») y el arquitecto fija el orden. `package.json`, el lockfile, `openspec/config.yaml`, `AGENTS.md`, CI y este índice solo cambian en PR propia.
 - **Archivo:** cada `archive` viaja en la misma PR que el código. Una spec que crea una capacidad nace con un `Purpose` provisional que hay que reescribir en esa misma PR (`--strict` falla con warnings).
+
+## 6. Niveles de CI (plan SDD-028 §12)
+
+| Nivel | Estado | Qué comprueba |
+|---|---|---|
+| **L0** | Activo | Node ≥ 22.20, `spec:validate`, deriva de skills (`spec:drift`) en el workflow Specs |
+| **L1** | **Activo desde SDD-036** | `openspec validate --archived` (workflow Specs) y `ci/sdd/l1-checks.test.ts` (job App): ninguna spec vigente con `Purpose` provisional ni menor de 50 caracteres, y ningún change archivado con tareas sin completar |
+| **L2** | Condición cumplida (≥ 3 capacidades P0 en *Parcial*); sin activar | Mapa ruta→capacidad y exigencia de change en migraciones. Activarlo exige su propio change de CI y decisión del arquitecto |
+| **L3** | Pendiente de la baseline v1.0 | ID de requisito ↔ matriz, disponibilidad `Production` con evidencia de despliegue |
