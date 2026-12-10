@@ -5,7 +5,7 @@
 import React from "react";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { Document, Image, Link, Page, Polyline, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import { FOOTER_BOX_WIDTH, quoteFooterLines } from "@/lib/quotes/pdf/render";
+import { footerLineStyle, quoteFooterAlignedLines } from "@/lib/quotes/pdf/render";
 import type { RichTextRun } from "@/lib/rich-text/lines";
 import type { CustomerReceiptModel, PrintFact, PrintInvoice } from "@/lib/print/types";
 
@@ -97,7 +97,7 @@ export function InvoiceLine({ invoice }: { invoice: PrintInvoice }) {
 }
 
 export async function renderCustomerReceiptPdf(model: CustomerReceiptModel, logo?: Buffer, now: Date = new Date()): Promise<Buffer> {
-  const footerLines = await quoteFooterLines(model.footer);
+  const footerLines = await quoteFooterAlignedLines(model.footer);
   const footerHeight = footerLines.length * 12;
   const pageStyle = footerHeight ? [s.page, { paddingBottom: 58 + footerHeight }] : s.page;
 
@@ -150,8 +150,8 @@ export async function renderCustomerReceiptPdf(model: CustomerReceiptModel, logo
       {footerLines.length ? (
         <View fixed style={[s.footer, { bottom: 40 }]}>
           {footerLines.map((line, index) => (
-            <Text key={index} style={[s.footerLine, { width: FOOTER_BOX_WIDTH }]}>
-              {line.map((run, runIndex) => <FooterRun key={runIndex} run={run} />)}
+            <Text key={index} style={[s.footerLine, footerLineStyle(line)]}>
+              {line.runs.map((run, runIndex) => <FooterRun key={runIndex} run={run} />)}
             </Text>
           ))}
         </View>

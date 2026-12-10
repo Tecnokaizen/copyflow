@@ -1,5 +1,6 @@
 import { looksLikeHtml, normalizeRichText } from "@/lib/rich-text/html";
 import { richTextLineStats } from "@/lib/rich-text/lines";
+import { QUOTE_FOOTER_ALIGNS } from "@/lib/rich-text/text-styles";
 
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 export const BUSINESS_NAME_MAX_LENGTH = 120;
@@ -71,7 +72,8 @@ export function parseQuoteFooter(
     return { ok: false, error: "El pie de presupuestos contiene demasiado formato." };
   }
   const legacy = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
-  const normalized = normalizeRichText(legacy);
+  // QUO-09: only the centered paragraph alignment survives (left is the absence of the token).
+  const normalized = normalizeRichText(legacy, { paragraphAligns: QUOTE_FOOTER_ALIGNS });
   if (!normalized) return { ok: true, value: null };
   const stats = richTextLineStats(normalized);
   if (stats.chars > QUOTE_FOOTER_MAX_CHARS) {

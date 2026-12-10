@@ -162,6 +162,7 @@ jobs:
             phase8_invitation_personal \
             phase69_invitation_containment \
             phase70_invitation_token_server_only \
+            phase82_quote_footer_settings_access \
             phase9_invitation_direct_signup \
             phase10_invitation_account_state \
             phase11_invitation_team_member_bootstrap \

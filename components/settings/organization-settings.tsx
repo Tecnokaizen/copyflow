@@ -6,6 +6,7 @@ import { LoadingState } from "@/components/gestcopy/loading-state";
 import { SectionCard } from "@/components/gestcopy/section-card";
 import { TenantBrand } from "@/components/tenant-brand";
 import { RichTextEditor } from "@/components/rich-text/rich-text-editor";
+import { QUOTE_FOOTER_ALIGNS } from "@/lib/rich-text/text-styles";
 import { richTextLineStats } from "@/lib/rich-text/lines";
 import { Button } from "@/components/ui/button";
 import {
@@ -211,6 +212,7 @@ export function OrganizationSettings() {
             <span>Pie de presupuestos</span>
             <RichTextEditor
               ariaLabel="Pie de presupuestos"
+              paragraphAligns={QUOTE_FOOTER_ALIGNS}
               value={footer}
               onChange={setFooter}
               disabled={saving}

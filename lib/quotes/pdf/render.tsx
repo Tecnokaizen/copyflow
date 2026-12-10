@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Document, Font, Image, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { richTextToPlainText } from "@/lib/rich-text/html";
 import { type RichTextRun } from "@/lib/rich-text/lines";
-import { footerPrintedLines, type FooterMeasure } from "./footer";
+import { footerPrintedAlignedLines, type FooterMeasure, type PrintedFooterLine } from "./footer";
 import { documentDate, documentMoney, documentUnitPrice, documentNumber, type DocumentParty, type QuoteDocumentModel } from "./model";
 
 Font.register({ family: "Noto Sans", fonts: [
@@ -52,8 +52,8 @@ const footerFont = (run: RichTextRun) => ({
   fontFamily: "Noto Sans", fontWeight: run.bold ? 700 : 400, fontStyle: run.italic ? "italic" as const : "normal" as const,
 });
 
-/** Printed footer lines exactly as they are drawn in the PDF. */
-export async function quoteFooterLines(footer: string): Promise<RichTextRun[][]> {
+/** Printed footer lines exactly as they are drawn in the PDF, with their alignment (QUO-09). */
+export async function quoteFooterAlignedLines(footer: string): Promise<PrintedFooterLine[]> {
   if (!footer) return [];
   const variants = [{}, { bold: true }, { italic: true }, { bold: true, italic: true }].map((marks) => footerFont({ text: "", ...marks }));
   await Promise.all(variants.map((variant) => Font.load(variant)));
@@ -61,7 +61,19 @@ export async function quoteFooterLines(footer: string): Promise<RichTextRun[][]>
     const font = Font.getFont(footerFont(run)).data as unknown as MeasuredFont;
     return font.layout(text).advanceWidth * FOOTER_FONT_SIZE / font.unitsPerEm;
   };
-  return footerPrintedLines(footer, FOOTER_WRAP_WIDTH, measure);
+  return footerPrintedAlignedLines(footer, FOOTER_WRAP_WIDTH, measure);
+}
+
+/** Printed footer lines exactly as they are drawn in the PDF. */
+export async function quoteFooterLines(footer: string): Promise<RichTextRun[][]> {
+  return (await quoteFooterAlignedLines(footer)).map((line) => line.runs);
+}
+
+/** QUO-09: style of one printed footer line; same measured width, centered or left. */
+export function footerLineStyle(line: PrintedFooterLine) {
+  return line.align === "center"
+    ? { width: FOOTER_BOX_WIDTH, textAlign: "center" as const }
+    : { width: FOOTER_BOX_WIDTH };
 }
 
 function FooterRun({ run }: { run: RichTextRun }) {
@@ -84,7 +96,7 @@ export async function renderQuotePdf(model: QuoteDocumentModel, logo?: Buffer): 
   const { version: v } = model;
   const revision = v.version_number > 1 ? ` · Revisión ${v.version_number}` : "";
   const money = (value: string) => documentMoney(value, v.currency);
-  const footerLines = await quoteFooterLines(model.footer);
+  const footerLines = await quoteFooterAlignedLines(model.footer);
   const footerHeight = footerLines.length * 12;
   const pageStyle = footerHeight
     ? [s.page, { paddingBottom: 58 + footerHeight }]
@@ -121,8 +133,8 @@ export async function renderQuotePdf(model: QuoteDocumentModel, logo?: Buffer): 
       {footerLines.length ? (
         <View fixed style={[s.quoteFooter, { bottom: 40 }]}>
           {footerLines.map((line, index) => (
-            <Text key={index} style={[s.quoteFooterLine, { width: FOOTER_BOX_WIDTH }]}>
-              {line.map((run, runIndex) => <FooterRun key={runIndex} run={run} />)}
+            <Text key={index} style={[s.quoteFooterLine, footerLineStyle(line)]}>
+              {line.runs.map((run, runIndex) => <FooterRun key={runIndex} run={run} />)}
             </Text>
           ))}
         </View>

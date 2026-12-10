@@ -1,4 +1,5 @@
-import { richTextLines, type RichTextRun } from "@/lib/rich-text/lines";
+import { richTextAlignedLines, type RichTextRun } from "@/lib/rich-text/lines";
+import { QUOTE_FOOTER_ALIGNS } from "@/lib/rich-text/text-styles";
 
 /** Width in points of `text` drawn with the font of `run` (weight and style). */
 export type FooterMeasure = (text: string, run: RichTextRun) => number;
@@ -45,7 +46,22 @@ export function wrapFooterLine(runs: RichTextRun[], maxWidth: number, measure: F
   return printed;
 }
 
+/** QUO-09: a printed footer line and the alignment of the paragraph it comes from. */
+export type PrintedFooterLine = { align: "left" | "center"; runs: RichTextRun[] };
+
+/**
+ * Printed footer lines, in the order and with the line breaks and spacing the
+ * tenant configured. A paragraph that wraps keeps its alignment on every
+ * printed line; wrapping is measured exactly as before, whatever the alignment.
+ */
+export function footerPrintedAlignedLines(footer: string, maxWidth: number, measure: FooterMeasure): PrintedFooterLine[] {
+  if (!footer) return [];
+  return richTextAlignedLines(footer, { preserveSpaces: true, paragraphAligns: QUOTE_FOOTER_ALIGNS })
+    .flatMap(({ align, runs }) => wrapFooterLine(runs, maxWidth, measure)
+      .map((printed) => ({ align: align === "center" ? "center" as const : "left" as const, runs: printed })));
+}
+
 /** Printed footer lines, in the order and with the line breaks and spacing the tenant configured. */
 export function footerPrintedLines(footer: string, maxWidth: number, measure: FooterMeasure): RichTextRun[][] {
-  return footer ? richTextLines(footer, { preserveSpaces: true }).flatMap((runs) => wrapFooterLine(runs, maxWidth, measure)) : [];
+  return footerPrintedAlignedLines(footer, maxWidth, measure).map((line) => line.runs);
 }
