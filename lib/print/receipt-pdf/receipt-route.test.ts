@@ -20,7 +20,7 @@ const ORDER_ID = "6f1c2f8e-1b2a-4c3d-9e4f-0a1b2c3d4e5f";
 describe("GET /api/orders/[id]/receipt with the real loader (FIN-05, FIN-07, FIN-08)", () => {
   type Rpc = { data: unknown; error: { message: string } | null };
 
-  function wired(answers: Rpc[], options: { orderTenant?: string } = {}) {
+  function wired(answers: Rpc[], options: { orderTenant?: string; branding?: () => unknown } = {}) {
     const rpcCalls: Array<[string, unknown]> = [];
     let collection = 0;
     const supabase = {
@@ -45,7 +45,7 @@ describe("GET /api/orders/[id]/receipt with the real loader (FIN-05, FIN-07, FIN
           const own = filters.find(([key]) => key === "tenant_id")?.[1] === (options.orderTenant ?? "tenant-a");
           if (table === "orders") return { data: own ? witnessOrder() : null, error: null };
           if (table === "tenant_settings") {
-            return { data: { business_name: "Taller Norte", timezone: "Europe/Madrid", branding: null }, error: null };
+            return { data: { business_name: "Taller Norte", timezone: "Europe/Madrid", branding: options.branding?.() ?? null }, error: null };
           }
           throw new Error(table);
         };
@@ -169,5 +169,20 @@ describe("GET /api/orders/[id]/receipt with the real loader (FIN-05, FIN-07, FIN
     assert.equal(response.status, 404);
     assert.ok(response.headers.get("Content-Type")?.includes("application/json"));
     assert.equal(h.rpcCalls.some(([name]) => name === "order_collection_v1"), false);
+  });
+
+  it("FIN-06 Pie cambiado después de un resguardo: the next receipt uses the current footer with its centered paragraph (QUO-09)", async () => {
+    let footer = "<p>Taller Norte</p><p>Horario de lunes a viernes</p>";
+    const route = wired([ok("643.72", "540.87", "102.85")], { branding: () => ({ quote_footer: footer }) });
+    const lineOf = async (response: Response) => {
+      const pdf = await PDFDocument.load(Buffer.from(await response.arrayBuffer()));
+      return pdf.getPages().flatMap((page) => drawnLines(pdf, page)).find((line) => line.text.includes("Horario de lunes a viernes"));
+    };
+    const before = await lineOf(await route.get());
+    footer = '<p>Taller Norte</p><p data-text-align="center">Horario de lunes a viernes</p>';
+    const after = await lineOf(await route.get());
+    assert.ok(before && after);
+    assert.ok(Math.abs(before.x - 40) < 0.5, "left before the change");
+    assert.ok(Math.abs((after.x + after.right) / 2 - (40 + (595.28 - 80) / 2)) < 2, "centered after the change");
   });
 });

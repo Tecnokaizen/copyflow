@@ -3,8 +3,10 @@ import {
   TEXT_ALIGN_ATTRIBUTE,
   TEXT_COLOR_ATTRIBUTE,
   TEXT_SIZE_ATTRIBUTE,
+  paragraphAlignAttributes,
   paragraphStyleAttributes,
   textStyleAttributes,
+  type TextAlign,
 } from "./text-styles";
 
 export type RichTextOptions = {
@@ -16,6 +18,12 @@ export type RichTextOptions = {
    * loses its styles.
    */
   textStyles?: boolean;
+  /**
+   * QUO-09: keep only these paragraph alignments (`<p data-text-align>`) on
+   * top of the basic vocabulary: no sizes, colors or other alignments. Ignored
+   * when `textStyles` is set, which already keeps every text style.
+   */
+  paragraphAligns?: readonly TextAlign[];
 };
 
 const ALLOWED_TAGS = [
@@ -166,14 +174,40 @@ function withSafeLinkRel(html: string) {
   });
 }
 
+// QUO-09: the basic vocabulary plus `<p>` with one of the given alignments.
+// Spans, sizes, colors and any other attribute are dropped as in the basic profile.
+const alignOnlyOptions = new Map<string, sanitizeHtml.IOptions>();
+function alignOnlySanitizeOptions(aligns: readonly TextAlign[]): sanitizeHtml.IOptions {
+  const key = [...aligns].sort().join(",");
+  let options = alignOnlyOptions.get(key);
+  if (!options) {
+    options = {
+      ...SANITIZE_OPTIONS,
+      allowedAttributes: { ...SANITIZE_OPTIONS.allowedAttributes, p: [TEXT_ALIGN_ATTRIBUTE] },
+      transformTags: {
+        ...SANITIZE_OPTIONS.transformTags,
+        p: (tagName, attribs): sanitizeHtml.Tag => ({
+          tagName,
+          attribs: paragraphAlignAttributes(attribs, aligns),
+        }),
+      },
+    };
+    alignOnlyOptions.set(key, options);
+  }
+  return options;
+}
+
+function sanitizeOptions(options: RichTextOptions): sanitizeHtml.IOptions {
+  if (options.textStyles) return STYLED_SANITIZE_OPTIONS;
+  if (options.paragraphAligns?.length) return alignOnlySanitizeOptions(options.paragraphAligns);
+  return SANITIZE_OPTIONS;
+}
+
 export function sanitizeRichText(
   value: string | null | undefined,
   options: RichTextOptions = {}
 ) {
-  const clean = sanitizeHtml(
-    value ?? "",
-    options.textStyles ? STYLED_SANITIZE_OPTIONS : SANITIZE_OPTIONS
-  ).trim();
+  const clean = sanitizeHtml(value ?? "", sanitizeOptions(options)).trim();
   return withSafeLinkRel(clean);
 }
 

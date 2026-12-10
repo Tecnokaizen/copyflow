@@ -5,7 +5,7 @@ import { anfreFixture } from "./fixture";
 import { wrapFooterLine, type FooterMeasure } from "./footer";
 import { quoteDocumentModel, type QuoteDocumentModel } from "./model";
 import { drawnLines, type DrawnLine } from "./pdf-inspect";
-import { FOOTER_BOX_WIDTH, quoteFooterLines, renderQuotePdf } from "./render";
+import { FOOTER_BOX_WIDTH, quoteFooterAlignedLines, quoteFooterLines, renderQuotePdf } from "./render";
 
 // Generic tenant data only.
 const PAGE_RIGHT_EDGE = 40 + FOOTER_BOX_WIDTH;
@@ -159,5 +159,41 @@ describe("wrapFooterLine", () => {
   });
   it("never splits a surrogate pair", () => {
     assert.deepEqual(texts(wrapFooterLine([{ text: "a😀b" }], 2, perChar)), ["a", "😀", "b"]);
+  });
+});
+
+// QUO-09: left or centered footer paragraphs in the quote PDF.
+describe("QUO-09 centered quote footer in the PDF", () => {
+  const CENTER_X = 40 + FOOTER_BOX_WIDTH / 2;
+  const long = "Calle Mayor 123 · 28000 Madrid · Tel. 900 000 000 · info@example.org · www.example.org · Horario de lunes a viernes de 9:00 a 14:00 y de 16:00 a 20:00 · Sábados de 10:00 a 13:00 · Inscrita en el Registro Mercantil de Madrid";
+  const centeredFooter = `<p>Empresa Ejemplo S.L. · CIF B00000000</p><p data-text-align="center">${long}</p>`;
+  const leftFooter = centeredFooter.replace(' data-text-align="center"', "");
+
+  it("PDF de un presupuesto preparado después: every printed line of the centered paragraph is centered, the rest left, same lines and pages", async () => {
+    const aligned = await quoteFooterAlignedLines(centeredFooter);
+    const plain = await quoteFooterAlignedLines(leftFooter);
+    assert.ok(aligned.length >= 3, "the centered paragraph wraps onto at least two printed lines");
+    assert.equal(aligned.length, plain.length);
+    assert.deepEqual(aligned.map((line) => line.runs), plain.map((line) => line.runs), "same wrapping whatever the alignment");
+    assert.deepEqual(aligned.map((line) => line.align), ["left", ...aligned.slice(1).map(() => "center")]);
+
+    const centered = await printedFooter(modelWithFooter(centeredFooter));
+    const left = await printedFooter(modelWithFooter(leftFooter));
+    assert.equal(centered.pdf.getPageCount(), left.pdf.getPageCount());
+    assert.deepEqual(centered.texts, left.texts);
+    const [first, ...rest] = centered.band.filter((line) => line.text.trim());
+    assert.ok(Math.abs(first.x - 40) < 0.5, "the first paragraph stays at the left margin");
+    for (const line of rest) {
+      assert.ok(Math.abs((line.x + line.right) / 2 - CENTER_X) < 2, `${line.text} centered (${line.x}–${line.right})`);
+      assert.ok(line.x >= 39.9 && line.right <= PAGE_RIGHT_EDGE, `${line.text} inside the margins`);
+    }
+  });
+
+  it("Pie guardado antes del cambio: a footer without token is drawn at the left margin as before", async () => {
+    const legacy = "Empresa Ejemplo S.L.\nCalle Mayor 1 · 28000 Madrid";
+    assert.deepEqual((await quoteFooterAlignedLines(legacy)).map((line) => line.align), ["left", "left"]);
+    assert.deepEqual(await quoteFooterLines(legacy), (await quoteFooterAlignedLines(legacy)).map((line) => line.runs));
+    const { band } = await printedFooter(modelWithFooter(legacy));
+    for (const line of band.filter((drawn) => drawn.text.trim())) assert.ok(Math.abs(line.x - 40) < 0.5, line.text);
   });
 });

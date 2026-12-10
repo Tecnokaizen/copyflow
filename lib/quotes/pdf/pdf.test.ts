@@ -4,7 +4,7 @@ import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib
 import { createHash } from "node:crypto";
 import { anfreFixture } from "./fixture";
 import { quoteDocumentModel, documentMoney, documentNumber, documentUnitPrice } from "./model";
-import { renderQuotePdf } from "./render";
+import { quoteFooterAlignedLines, renderQuotePdf } from "./render";
 import { generateQuotePdf, type PdfHead, type PdfProvider } from "./generate";
 import { PDFName, PDFDict, PDFString } from "pdf-lib";
 import { readFileSync } from "node:fs";
@@ -82,6 +82,18 @@ describe("authoritative commercial PDF", () => {
     const f = anfreFixture(), m = quoteDocumentModel(f.reference, f.version, f.items);
     const buffer = await renderQuotePdf({ ...m, items: Array.from({length:160}, (_, i) => ({...m.items[i%4], id:`${i}`, position:i+1})) });
     assert.ok((buffer.toString("latin1").match(/\/Type \/Page\b/g) || []).length > 2);
+  });
+  it("QUO-09 Snapshot de un presupuesto ya preparado: a version frozen with a left footer stays left after the footer is centered", async () => {
+    const f = anfreFixture();
+    const settings = { quote_footer: "<p>Empresa</p><p>Calle Mayor 1</p>" };
+    const version = { ...f.version, seller_snapshot: { ...f.version.seller_snapshot, branding: { ...settings } } };
+    settings.quote_footer = '<p>Empresa</p><p data-text-align="center">Calle Mayor 1</p>';
+    const model = quoteDocumentModel(f.reference, version, f.items);
+    assert.equal(model.footer.includes("data-text-align"), false);
+    assert.deepEqual((await quoteFooterAlignedLines(model.footer)).map((line) => line.align), ["left", "left"]);
+    // A version prepared after centering freezes the centered paragraph.
+    const later = quoteDocumentModel(f.reference, { ...f.version, seller_snapshot: { ...f.version.seller_snapshot, branding: { ...settings } } }, f.items);
+    assert.deepEqual((await quoteFooterAlignedLines(later.footer)).map((line) => line.align), ["left", "center"]);
   });
   it("reads the frozen seller snapshot footer and ignores a later settings change", () => {
     const f = anfreFixture();

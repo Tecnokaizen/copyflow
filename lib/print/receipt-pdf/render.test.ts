@@ -162,3 +162,44 @@ describe("customer receipt PDF (E4)", () => {
     assert.ok(Math.abs(blankRequired.y - blankDelivered.y) < 1, "one line");
   });
 });
+
+// FIN-06 regression scenarios for QUO-09 (add-quote-footer-center-alignment).
+describe("FIN-06 receipt footer alignment (QUO-09)", () => {
+  const CENTER_X = 40 + (595.28 - 2 * 40) / 2;
+  const centered = '<p>Taller Norte · Calle Mayor 1</p><p data-text-align="center">Horario de lunes a viernes</p>';
+  async function render(footer: string) {
+    const model = customerReceiptModel(witnessOrder() as CustomerReceiptSource, { ...baseInput, footer });
+    const pdf = await PDFDocument.load(await renderCustomerReceiptPdf(model, undefined, new Date("2026-10-28T10:00:00.000Z")));
+    const lines = pdf.getPages().flatMap((page) => drawnLines(pdf, page));
+    const find = (text: string) => lines.find((line) => line.text.includes(text));
+    return { pdf, lines, find, text: lines.map((line) => line.text).join("\n") };
+  }
+
+  it("Pie centrado en el resguardo: centered paragraph centered, others left; amounts, block, note and pages unchanged", async () => {
+    const withCenter = await render(centered);
+    const withoutCenter = await render(centered.replace(' data-text-align="center"', ""));
+    const centeredLine = withCenter.find("Horario de lunes a viernes");
+    const leftLine = withCenter.find("Taller Norte · Calle Mayor 1");
+    assert.ok(centeredLine && leftLine);
+    assert.ok(Math.abs((centeredLine.x + centeredLine.right) / 2 - CENTER_X) < 2, `centered (${centeredLine.x}–${centeredLine.right})`);
+    assert.ok(Math.abs(leftLine.x - 40) < 0.5);
+    assert.equal(withCenter.pdf.getPageCount(), withoutCenter.pdf.getPageCount());
+    for (const expected of ["FALTA POR PAGAR", "102,85 €", "643,72 €", "540,87 €", "Importes a fecha de impresión: 28/10/2026, 11:00"]) {
+      assert.equal(withCenter.text.split(expected).length, withoutCenter.text.split(expected).length, expected);
+      assert.ok(withCenter.text.includes(expected), expected);
+    }
+    const same = (text: string) => [withCenter.find(text), withoutCenter.find(text)].map((line) => line && [line.x, line.y]);
+    for (const text of ["FALTA POR PAGAR", "102,85 €", "Importes a fecha"]) {
+      const [a, b] = same(text);
+      assert.deepEqual(a, b, `${text} at the same position`);
+    }
+  });
+
+  it("Pie sin alineación: every footer line at the left margin, as before", async () => {
+    const { find } = await render("<p>Taller Norte · Calle Mayor 1</p><p>Horario de lunes a viernes</p>");
+    for (const text of ["Taller Norte · Calle Mayor 1", "Horario de lunes a viernes"]) {
+      const line = find(text);
+      assert.ok(line && Math.abs(line.x - 40) < 0.5, text);
+    }
+  });
+});

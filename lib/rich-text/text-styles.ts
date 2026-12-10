@@ -60,6 +60,23 @@ export function paragraphStyleAttributes(attribs: Record<string, string | undefi
   return result;
 }
 
+/**
+ * QUO-09: the only alignment the quote footer stores. Left is the default and
+ * is never stored, so a paragraph set back to left loses the attribute.
+ */
+export const QUOTE_FOOTER_ALIGNS = ["center"] as const satisfies readonly TextAlign[];
+
+/** The alignment of a `<p>` only if it is in `allowed`; anything else is dropped. */
+export function paragraphAlignAttributes(
+  attribs: Record<string, string | undefined>,
+  allowed: readonly TextAlign[]
+) {
+  const result: Record<string, string> = {};
+  const align = textAlignOf(attribs[TEXT_ALIGN_ATTRIBUTE]);
+  if (align && allowed.includes(align)) result[TEXT_ALIGN_ATTRIBUTE] = align;
+  return result;
+}
+
 /** The allowed text style attributes of a `<span>`, in a fixed order; anything else is dropped. */
 export function textStyleAttributes(attribs: Record<string, string | undefined>) {
   const result: Record<string, string> = {};

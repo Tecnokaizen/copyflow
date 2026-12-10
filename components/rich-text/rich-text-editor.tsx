@@ -62,6 +62,7 @@ import {
   textAlignOf,
   textColorOf,
   textSizeOf,
+  type TextAlign,
 } from "@/lib/rich-text/text-styles";
 import { cn } from "@/lib/utils";
 
@@ -225,8 +226,6 @@ function textStyleControls(editor: Editor, disabled: boolean): ToolbarControl[] 
   const chain = () => editor.chain().focus();
   const size = textSizeOf(editor.getAttributes("textSize").value) ?? NORMAL;
   const color = textColorOf(editor.getAttributes("textColor").value);
-  const align = textAlignOf(editor.getAttributes("paragraph").textAlign) ?? LEFT;
-  const AlignIcon = ALIGN_ICONS[align];
   const sizes: MenuOption[] = [
     { value: NORMAL, label: "Normal" },
     ...TEXT_SIZES,
@@ -259,22 +258,6 @@ function textStyleControls(editor: Editor, disabled: boolean): ToolbarControl[] 
       ),
     };
   });
-  const aligns: MenuOption[] = [
-    { value: LEFT, label: "Izquierda" } as const,
-    ...TEXT_ALIGNS,
-  ].map((option) => {
-    const Icon = ALIGN_ICONS[option.value];
-    return {
-      ...option,
-      preview: (
-        <>
-          <Icon className="size-4 shrink-0" aria-hidden="true" />
-          <span>{option.label}</span>
-        </>
-      ),
-    };
-  });
-
   return [
     {
       label: "Tamaño del texto",
@@ -323,33 +306,63 @@ function textStyleControls(editor: Editor, disabled: boolean): ToolbarControl[] 
         />
       ),
     },
-    {
-      label: "Alineación",
-      control: (
-        <ToolbarMenu
-          editor={editor}
-          disabled={disabled}
-          label="Alineación"
-          icon={<AlignIcon className="size-4" aria-hidden="true" />}
-          options={aligns}
-          current={align}
-          defaultValue={LEFT}
-          // Every paragraph the selection touches, inside lists too.
-          onChoose={(value) =>
-            chain()
-              .updateAttributes("paragraph", { textAlign: value === LEFT ? null : value })
-              .run()
-          }
-        />
-      ),
-    },
+    alignControl(editor, disabled, TEXT_ALIGNS.map((option) => option.value)),
   ];
 }
 
-function toolbarButtons(
+/** Left plus the given alignments, in the order of `TEXT_ALIGNS`. */
+export function alignMenuOptions(aligns: readonly TextAlign[]): Array<{ value: typeof LEFT | TextAlign; label: string }> {
+  return [
+    { value: LEFT, label: "Izquierda" } as const,
+    ...TEXT_ALIGNS.filter((option) => aligns.includes(option.value)),
+  ];
+}
+
+function alignControl(editor: Editor, disabled: boolean, allowed: readonly TextAlign[]): ToolbarControl {
+  const chain = () => editor.chain().focus();
+  const stored = textAlignOf(editor.getAttributes("paragraph").textAlign);
+  const align = stored && allowed.includes(stored) ? stored : LEFT;
+  const AlignIcon = ALIGN_ICONS[align];
+  const aligns: MenuOption[] = alignMenuOptions(allowed).map((option) => {
+    const Icon = ALIGN_ICONS[option.value];
+    return {
+      ...option,
+      preview: (
+        <>
+          <Icon className="size-4 shrink-0" aria-hidden="true" />
+          <span>{option.label}</span>
+        </>
+      ),
+    };
+  });
+  return {
+    label: "Alineación",
+    control: (
+      <ToolbarMenu
+        editor={editor}
+        disabled={disabled}
+        label="Alineación"
+        icon={<AlignIcon className="size-4" aria-hidden="true" />}
+        options={aligns}
+        current={align}
+        defaultValue={LEFT}
+        // Every paragraph the selection touches, inside lists too. Left is
+        // the absence of the attribute.
+        onChoose={(value) =>
+          chain()
+            .updateAttributes("paragraph", { textAlign: value === LEFT ? null : value })
+            .run()
+        }
+      />
+    ),
+  };
+}
+
+export function toolbarButtons(
   editor: Editor,
   disabled: boolean,
-  textStyles: boolean
+  textStyles: boolean,
+  paragraphAligns: readonly TextAlign[] = []
 ): Array<ToolbarButton | ToolbarControl> {
   const chain = () => editor.chain().focus();
   return [
@@ -381,7 +394,11 @@ function toolbarButtons(
       disabled,
       onClick: () => chain().toggleStrike().run(),
     },
-    ...(textStyles ? textStyleControls(editor, disabled) : []),
+    ...(textStyles
+      ? textStyleControls(editor, disabled)
+      : paragraphAligns.length
+        ? [alignControl(editor, disabled, paragraphAligns)]
+        : []),
     {
       label: "Lista con viñetas",
       icon: List,
@@ -445,6 +462,7 @@ export function RichTextEditor({
   invalid = false,
   ariaLabel,
   textStyles = false,
+  paragraphAligns,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -454,9 +472,17 @@ export function RichTextEditor({
   ariaLabel: string;
   /** Offer the text size, color and alignment menus (fixed when the editor mounts). */
   textStyles?: boolean;
+  /**
+   * QUO-09: offer only an alignment menu with left plus these alignments, and
+   * keep only them when sanitizing (fixed when the editor mounts). Ignored
+   * with `textStyles`.
+   */
+  paragraphAligns?: readonly TextAlign[];
 }) {
   const locked = disabled || readOnly;
-  const options = { textStyles };
+  const aligns = textStyles ? [] : paragraphAligns ?? [];
+  const alignKey = aligns.join(",");
+  const options = textStyles ? { textStyles } : { paragraphAligns: aligns };
   const emitted = useRef<string | null>(null);
   const [, setRevision] = useState(0);
   const editor = useEditor({
@@ -483,7 +509,11 @@ export function RichTextEditor({
         HTMLAttributes: { rel: "noopener noreferrer" },
         isAllowedUri: (url) => isSafeLinkHref(url),
       }),
-      ...(textStyles ? [TextSizeMark, TextColorMark, ParagraphAlign] : []),
+      ...(textStyles
+        ? [TextSizeMark, TextColorMark, ParagraphAlign]
+        : aligns.length
+          ? [ParagraphAlign]
+          : []),
     ],
     content: normalizeRichText(value, options) || "<p></p>",
     editorProps: {
@@ -516,17 +546,20 @@ export function RichTextEditor({
     if (!editor) {
       return;
     }
-    const canonical = normalizeRichText(value, { textStyles });
+    const current = textStyles
+      ? { textStyles }
+      : { paragraphAligns: alignKey ? (alignKey.split(",") as TextAlign[]) : [] };
+    const canonical = normalizeRichText(value, current);
     if (emitted.current === value || emitted.current === canonical) {
       return;
     }
-    if (normalizeRichText(editor.getHTML(), { textStyles }) === canonical) {
+    if (normalizeRichText(editor.getHTML(), current) === canonical) {
       emitted.current = canonical;
       return;
     }
     editor.commands.setContent(canonical || "<p></p>", { emitUpdate: false });
     emitted.current = canonical;
-  }, [editor, value, textStyles]);
+  }, [editor, value, textStyles, alignKey]);
 
   return (
     <div
@@ -540,7 +573,7 @@ export function RichTextEditor({
     >
       <RichTextToolbar
         disabled={locked || !editor}
-        buttons={editor ? toolbarButtons(editor, locked, textStyles) : []}
+        buttons={editor ? toolbarButtons(editor, locked, textStyles, aligns) : []}
       />
       {editor ? (
         <EditorContent editor={editor} />

@@ -1,5 +1,6 @@
 import sanitizeHtml from "sanitize-html";
 import { normalizeRichText, isSafeLinkHref } from "./html";
+import { TEXT_ALIGN_ATTRIBUTE, textAlignOf, type TextAlign } from "./text-styles";
 
 export type RichTextRun = {
   text: string;
@@ -23,20 +24,43 @@ export type RichTextRun = {
  * them, which is what the Settings counters and limits use.
  */
 export function richTextLines(value: string, options: { preserveSpaces?: boolean } = {}): RichTextRun[][] {
-  const html = normalizeRichText(value);
+  return collectLines(value, options).map((line) => line.runs);
+}
+
+/** QUO-09: a line with the alignment of the paragraph it comes from. */
+export type AlignedRichTextLine = { align: "left" | TextAlign; runs: RichTextRun[] };
+
+/**
+ * Same lines as `richTextLines`, each with the alignment of its paragraph.
+ * Only the alignments in `paragraphAligns` survive sanitizing; any other
+ * paragraph (and every line outside a paragraph) is aligned left.
+ */
+export function richTextAlignedLines(
+  value: string,
+  options: { preserveSpaces?: boolean; paragraphAligns: readonly TextAlign[] }
+): AlignedRichTextLine[] {
+  return collectLines(value, options);
+}
+
+function collectLines(
+  value: string,
+  options: { preserveSpaces?: boolean; paragraphAligns?: readonly TextAlign[] }
+): AlignedRichTextLine[] {
+  const html = normalizeRichText(value, { paragraphAligns: options.paragraphAligns });
   if (!html) return [];
-  const lines: RichTextRun[][] = [];
+  const lines: AlignedRichTextLine[] = [];
   let current: RichTextRun[] = [];
   const marks: { tag: string; href?: string }[] = [];
   const lists: { ordered: boolean; count: number }[] = [];
   const paragraphs: number[] = [];
+  const aligns: Array<"left" | TextAlign> = [];
   let prefixOnly = false;
   function flush() {
     if (current.length) {
       current[0].text = current[0].text.trimStart();
       current[current.length - 1].text = current[current.length - 1].text.trimEnd();
     }
-    lines.push(current.filter((run) => run.text));
+    lines.push({ align: aligns[aligns.length - 1] ?? "left", runs: current.filter((run) => run.text) });
     current = [];
     prefixOnly = false;
   }
@@ -46,6 +70,7 @@ export function richTextLines(value: string, options: { preserveSpaces?: boolean
       if (tag === "p") {
         if (current.length && !prefixOnly) flush();
         paragraphs.push(lines.length);
+        aligns.push(textAlignOf(attrs[TEXT_ALIGN_ATTRIBUTE]) ?? "left");
       } else if (tag === "br") {
         flush();
       } else if (tag === "ul" || tag === "ol") {
@@ -67,6 +92,7 @@ export function richTextLines(value: string, options: { preserveSpaces?: boolean
       if (tag === "p") {
         const start = paragraphs.pop();
         if (current.length || lines.length === start) flush();
+        aligns.pop();
       } else if (tag === "li") {
         if (current.length) flush();
       } else if (tag === "ul" || tag === "ol") {
@@ -100,8 +126,8 @@ export function richTextLines(value: string, options: { preserveSpaces?: boolean
     },
   });
   if (current.length) flush();
-  while (lines.length && lines[0].length === 0) lines.shift();
-  while (lines.length && lines[lines.length - 1].length === 0) lines.pop();
+  while (lines.length && lines[0].runs.length === 0) lines.shift();
+  while (lines.length && lines[lines.length - 1].runs.length === 0) lines.pop();
   return lines;
 }
 
