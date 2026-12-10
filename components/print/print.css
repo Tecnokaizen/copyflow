@@ -224,6 +224,118 @@
   text-align: right;
 }
 
+/* QUO-07/QUO-08: lines of the current saved version. */
+.print-draft-notice {
+  margin: 0 0 6mm;
+  padding: 2mm 3mm;
+  border: 1px solid #b45309;
+  font-size: 13px;
+  font-weight: 700;
+  color: #7c2d12;
+}
+
+.print-block.print-quote-lines {
+  break-inside: auto;
+}
+
+.print-quote-basis {
+  margin: 0 0 2mm;
+  font-size: 11px;
+  color: #555555;
+}
+
+.print-quote-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.print-quote-table thead {
+  display: table-header-group;
+}
+
+.print-quote-table th {
+  padding: 2mm 1.5mm;
+  background: #edf2f5;
+  font-size: 11px;
+  text-align: right;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-quote-table td {
+  padding: 2mm 1.5mm;
+  text-align: right;
+  vertical-align: top;
+}
+
+.print-quote-table .print-quote-concept {
+  text-align: left;
+  width: 40%;
+}
+
+.print-quote-unit {
+  display: block;
+  font-size: 11px;
+  color: #555555;
+}
+
+/* The concept row never splits; a long description may continue on the next page. */
+.print-quote-row {
+  break-inside: avoid;
+}
+
+.print-quote-description td {
+  padding-top: 0;
+  text-align: left;
+  font-size: 11px;
+  color: #333333;
+}
+
+/* QUO-08: the divider closes the whole line, after its description. */
+.print-quote-line > tr:last-child > td {
+  border-bottom: 0.5pt solid #b8c4cc;
+}
+
+.print-quote-totals {
+  width: 60%;
+  margin: 4mm 0 0 auto;
+  font-size: 13px;
+  break-inside: avoid;
+}
+
+.print-quote-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4mm;
+  margin: 0 0 1.5mm;
+}
+
+.print-quote-totals dt,
+.print-quote-totals dd {
+  margin: 0;
+}
+
+.print-quote-totals .print-quote-grand {
+  padding-top: 2mm;
+  border-top: 1px solid #111111;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* QUO-07: recoverable error page, never a document. */
+.print-unavailable {
+  max-width: 40rem;
+  margin: 10vh auto;
+  padding: 0 16px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.print-unavailable h1 {
+  font-size: 20px;
+}
+
 .print-reference-note {
   margin: 2px 0 0;
   font-size: 13px;

@@ -120,3 +120,56 @@ export function drawnLines(pdf: PDFDocument, page: PDFPage): DrawnLine[] {
     return { y: group[0].y, x: group[0].x, right: Math.max(...group.map((run) => run.right)), text: group.map((run) => run.text).join(""), color: group[0].color };
   }).sort((a, b) => b.y - a.y);
 }
+
+export type DrawnRule = { y: number; x: number; right: number; height: number };
+
+/**
+ * QUO-08: thin horizontal rules on a page (stroked segments, as react-pdf draws
+ * borders, or filled hairline boxes), in PDF points with the origin at the
+ * bottom left, top to bottom.
+ */
+export function drawnRules(pdf: PDFDocument, page: PDFPage, minWidth = 400): DrawnRule[] {
+  const contents = page.node.Contents();
+  const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
+  const source = refs.map((ref) => streamText(pdf, ref)).join("\n");
+  const tokens = source.match(/\[[^\]]*\]|<[0-9A-Fa-f]*>|\([^)]*\)|\/[^\s/[\]<>()]+|[-+]?(?:\d+\.?\d*|\.\d+)|[A-Za-z*'"]+/g) ?? [];
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  const stack: Matrix[] = [];
+  let points: Array<[number, number]> = [];
+  const rules: DrawnRule[] = [];
+  const operands: string[] = [];
+  const apply = (x: number, y: number): [number, number] => [x * ctm[0] + y * ctm[2] + ctm[4], x * ctm[1] + y * ctm[3] + ctm[5]];
+  for (const token of tokens) {
+    if (!/^[A-Za-z*'"]+$/.test(token)) { operands.push(token); continue; }
+    const n = operands.map(Number);
+    if (token === "q") stack.push(ctm);
+    else if (token === "Q") ctm = stack.pop() ?? ctm;
+    else if (token === "cm") ctm = multiply(n.slice(-6) as Matrix, ctm);
+    else if (token === "m" || token === "l") points.push(apply(n[n.length - 2], n[n.length - 1]));
+    else if (token === "re") {
+      const [x, y, w, h] = n.slice(-4);
+      points.push(apply(x, y), apply(x + w, y + h));
+    } else if (token === "f" || token === "f*" || token === "F") {
+      if (points.length) {
+        const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+        const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
+        if (width >= minWidth && height > 0 && height <= 1) {
+          rules.push({ y: (Math.max(...ys) + Math.min(...ys)) / 2, x: Math.min(...xs), right: Math.max(...xs), height });
+        }
+      }
+      points = [];
+    } else if (token === "S" || token === "s") {
+      // react-pdf draws a border as a stroked segment clipped to the border box.
+      if (points.length) {
+        const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+        const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
+        if (width >= minWidth && height < 0.01) rules.push({ y: ys[0], x: Math.min(...xs), right: Math.max(...xs), height: 0 });
+      }
+      points = [];
+    } else if (token === "n" || token === "B" || token === "b") {
+      points = [];
+    }
+    operands.length = 0;
+  }
+  return rules.sort((a, b) => b.y - a.y);
+}

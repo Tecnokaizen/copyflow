@@ -26,7 +26,9 @@ const s = StyleSheet.create({
   party: { width: 250 }, label: { fontSize: 8, color: "#62717d", marginBottom: 4 },
   bold: { fontWeight: 700 }, description: { marginBottom: 15 },
   columns: { flexShrink: 0, flexDirection: "row", padding: 7, backgroundColor: "#edf2f5", fontSize: 8, fontWeight: 700 },
-  row: { flexShrink: 0, flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#dbe3e8", padding: 7 },
+  row: { flexShrink: 0, flexDirection: "row", padding: 7 },
+  // QUO-08: the divider closes the whole line, after its description.
+  divider: { flexShrink: 0, borderBottomWidth: 0.5, borderBottomColor: "#dbe3e8" },
   concept: { width: 190, paddingRight: 8 }, qty: { width: 50, textAlign: "right", paddingRight: 5 },
   price: { width: 95, textAlign: "right", paddingRight: 5 }, discount: { width: 45, textAlign: "right", paddingRight: 5 },
   tax: { width: 35, textAlign: "right", paddingRight: 5 }, amount: { width: 86, textAlign: "right" },
@@ -107,6 +109,7 @@ export async function renderQuotePdf(model: QuoteDocumentModel, logo?: Buffer): 
           <Text style={s.qty}>{documentNumber(item.quantity)}</Text><Text style={s.price}>{documentUnitPrice(item.unit_price, v.currency)}</Text><Text style={s.discount}>{documentNumber(item.discount_percent)}%</Text>
           <Text style={s.tax}>{documentNumber(item.tax_rate)}%</Text><Text style={s.amount}>{money(item.total)}</Text></View>
         {item.description ? <Text style={[s.small, { paddingHorizontal: 7, marginBottom: 6 }]}>{richTextToPlainText(item.description)}</Text> : null}
+        <View style={s.divider} wrap={false} />
       </React.Fragment>)}
       <View style={s.totals} wrap={false}>
         <View style={s.totalRow}><Text>Subtotal sin IVA</Text><Text>{money(v.subtotal)}</Text></View>

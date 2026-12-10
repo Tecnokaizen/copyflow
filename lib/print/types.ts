@@ -114,6 +114,28 @@ export type CustomerReceiptModel = {
   invoice: PrintInvoice;
 };
 
+/** QUO-07: one printed line of the current saved version, already formatted. */
+export type QuotePrintLine = {
+  id: string;
+  concept: string;
+  unit: string | null;
+  quantity: string;
+  unitPrice: string;
+  discount: string;
+  taxRate: string;
+  amount: string;
+  /** Rich text of the line, sanitized when rendered; null when empty. */
+  description: string | null;
+};
+
+/** QUO-07: totals stored in the version (QUO-03), formatted, never recalculated. */
+export type QuotePrintTotals = {
+  subtotal: string;
+  taxes: Array<{ label: string; amount: string }>;
+  taxTotal: string;
+  total: string;
+};
+
 export type QuotePrintModel = {
   documentTitle: string;
   kind: "Presupuesto";
@@ -124,6 +146,13 @@ export type QuotePrintModel = {
   client: PrintFact[];
   service: string | null;
   description: string | null;
+  /** QUO-07: shown (and printed) only for a draft version. */
+  draftNotice: string | null;
+  /** Null only for a legacy quote without any version. */
+  priceBasis: string | null;
+  lines: QuotePrintLine[];
+  totals: QuotePrintTotals | null;
+  terms: string | null;
   files: string[];
   fileCountLabel: string;
 };
