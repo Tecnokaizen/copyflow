@@ -4,7 +4,7 @@ La búsqueda global (#212) lee `orders` con el embed de `clients` bajo RLS (`aut
 
 ## Evidencia
 
-Los guiones y los resultados completos están en `evidence/`. Los estados se mantienen separados: **implementado** = nada (este change no tiene migración ni código); **verificado** = lo que figura abajo, solo en un entorno aislado con datos sintéticos; **desplegado** = nada en Staging ni en Production.
+Los guiones y los resultados completos están en `evidence/`. Esta sección recoge las mediciones previas a la implementación (E1–E6), hechas sin migración en un entorno aislado con datos sintéticos o en solo lectura. El estado vigente del change (implementado, verificado y desplegado) está en «Estados», al final de este documento, y no se deduce de esta sección.
 
 ### E1. Entorno aislado con tablas persistentes (SDD-043, 03/12/2026)
 
@@ -55,7 +55,7 @@ No fue un valor aleatorio. El servidor de Staging registró el plan (`auto_expla
 
 ## Riesgos y preguntas abiertas
 
-- **R1** A 50.000 pedidos por tenant el objetivo de 500 ms para G no está demostrado: local 123–286 ms, pero con el factor observado frente a Staging podría estar entre ≈ 0,4 y ≈ 1 s. Hace falta medir en un proyecto Supabase aislado con tablas persistentes. Si no se alcanza, otro change para el plan de la búsqueda (vista o RPC con `lower(columna) LIKE` sobre los índices trigram existentes, o columna normalizada) antes de prometer ese volumen. Hasta 15.000 pedidos por tenant la medida cumple con margen.
+- **R1** A 50.000 pedidos por tenant el objetivo de 500 ms para G no está demostrado: local 123–286 ms, pero con el factor observado frente a Staging podría estar entre ≈ 0,4 y ≈ 1 s. Por ahora no se crea otro proyecto Supabase para medirlo (SDD-047, tarea 2.1b): el umbral sigue sin acreditar y #212 sigue en NO-GO hasta medirlo en un entorno representativo. Si no se alcanza, otro change para el plan de la búsqueda (vista o RPC con `lower(columna) LIKE` sobre los índices trigram existentes, o columna normalizada) antes de prometer ese volumen. Hasta 15.000 pedidos por tenant la medida cumple con margen.
 - **R2** Falta medir el p95 del endpoint completo (autenticación, red, PostgREST, `mergeSearchResults`) con carga representativa; no es posible en el entorno aislado local. Hasta entonces #212 sigue en NO-GO.
 - **R4** La causa del cambio de plan que produjo los 39 s no está demostrada (E5); el riesgo de un plan con recorrido completo de `clients` existe mientras el embed no filtre por tenant.
 - **R3** Cambiar políticas de `orders` afecta a todas las lecturas de la tabla: la prueba SQL de equivalencia y el release gate completo en Staging son obligatorios antes de pedir Production.
@@ -72,6 +72,11 @@ No fue un valor aleatorio. El servidor de Staging registró el plan (`auto_expla
 - `supabase/tests/phase80_orders_clients_select_active_tenant_ids_cycle.sh` (último paso del job Database): sobre el esquema completo, 1) `supabase db reset --version <anterior>` y captura de las definiciones originales (todas las políticas de `orders` y `clients` con `USING` y `WITH CHECK`, función ausente, `is_tenant_member`/`is_active_tenant_member` y flags de RLS); 2) pruebas negativas: política inexistente (orders y clients), `USING` nulo, definición distinta (orders y clients), roles distintos, comando distinto, función preexistente, sobrecarga preexistente y fallo a mitad de transacción por `lock_timeout`, cada una con comparación antes/después que demuestra que no quedan cambios parciales y restauración exacta; 3) `supabase migration up` (registra el historial) y comparación: solo cambian las dos políticas `SELECT`; 4) phase80; 5) rollback + `migration repair --status reverted`: definiciones idénticas a las originales y función y fila de historial ausentes, y un segundo rollback aborta sin cambios; 6) reaplicación con `migration up`: estado idéntico al de 3); 7) phase80 otra vez.
 
 Procedimiento de aplicación (cada paso requiere su autorización; ninguno ejecutado): 1) release gate completo en verde sobre el SHA a promover; 2) aplicar en Staging, repetir phase80 y los E2E y el `EXPLAIN` allí (tarea 4.3b); 3) backup B1.3 de menos de 2 h y autorización independiente de Ruben; 4) aplicar en Production y verificar en solo lectura (políticas con `active_tenant_ids`, función sin EXECUTE para `anon`, propietario y ACL). Rollback: ejecutar el script de rollback en la misma base y reparar el historial con la versión que figure en `supabase_migrations.schema_migrations` de ese entorno; es transaccional y no toca datos.
+
+## Revisión y autorización
+
+- **N1 (arquitecto), SDD-047, 10/12/2026:** revisión favorable condicionada del candidato corregido `7cf45bc`, con código, CI y log `SCY10-CYCLE: PASS` verificados directamente en GitHub. Condiciones previas a aplicar: corregir la contradicción inicial de este documento sobre el estado de implementación, actualizar la tarea 2.1b (no crear otro proyecto Supabase por ahora), confirmar SHA y CI verde, verificar catálogo, permisos, definiciones e historial de Staging y comprobar que no hay otras migraciones pendientes.
+- **N2 (Ruben), SDD-048, 10/12/2026:** autorización expresa para aplicar **solo** `20261204130000_orders_clients_select_active_tenant_ids_v1.sql` en Staging (`fmmfsbhcwxkaszrrarpw`), validar (phase80, `EXPLAIN ANALYZE`, E2E de regresión) y, si falla una garantía, ejecutar el rollback y reparar el historial. No autoriza el merge, Production, el ciclo destructivo de CI en Staging ni ampliar el alcance. #212 sigue en NO-GO.
 
 ## Estados (SDD-046)
 

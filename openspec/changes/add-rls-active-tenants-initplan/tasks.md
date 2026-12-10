@@ -1,12 +1,13 @@
 ## 1. Revisión y autorización (bloqueante)
 
-- [ ] 1.1 Revisión técnica del arquitecto (N1): la revisión independiente de SDD-046 dio NO-GO para Staging sobre `6ec585d` (arquitectura aprobada); pendiente nueva revisión del SHA corregido
+- [x] 1.1 Revisión técnica del arquitecto (N1): NO-GO de SDD-046 sobre `6ec585d` atendido; revisión favorable condicionada del SHA corregido `7cf45bc` (SDD-047, 10/12/2026), condiciones atendidas en esta rama
 - [x] 1.2 Autorización de Ruben (N2, RLS): SDD-045, solo implementación y pruebas en entornos aislados
+- [x] 1.2b Autorización expresa de Ruben para Staging (SDD-048, 10/12/2026): aplicar solo `20261204130000` en `fmmfsbhcwxkaszrrarpw`, validar y, si falla una garantía, rollback y reparación del historial. Sin merge ni Production
 
 ## 2. Medición adicional previa (sin migración)
 
 - [x] 2.1 Repetir 5.000, 15.000 y 50.000 pedidos por tenant con tablas persistentes en un entorno aislado local con datos sintéticos, con `EXPLAIN (ANALYZE, BUFFERS)` de la política actual y de la alternativa (E1)
-- [ ] 2.1b Repetir 15.000 y 50.000 pedidos por tenant en un proyecto Supabase aislado y desechable (hardware representativo; no Staging compartido ni Production)
+- [ ] 2.1b Repetir 15.000 y 50.000 pedidos por tenant en un entorno Supabase representativo: **aplazada** por decisión de SDD-047 (no se crea otro proyecto Supabase por ahora). Consecuencia: el umbral de 500 ms a 50.000 pedidos sigue sin acreditar (R1) y #212 sigue en NO-GO; no bloquea la aplicación en Staging de esta migración
 - [x] 2.3 Investigar la ejecución de 39 s: plan registrado en el log de Staging (Merge Left Join con recorrido completo de `pc`); reproducción local sin éxito (E5)
 - [ ] 2.4 Determinar la causa del cambio de plan de la ejecución de 39 s (estadísticas, `temp_buffers` o plan sin filtro de tenant en el embed)
 - [ ] 2.2 Medir el p95 del endpoint completo de búsqueda con autenticación y carga representativa

@@ -1,0 +1,31 @@
+SCY-10 · Staging (fmmfsbhcwxkaszrrarpw, gestcopy-staging, PostgreSQL 17.11) · estado previo a la aplicación
+Capturado en solo lectura el 2026-12-10T13:58:12Z (SDD-048, fase 1).
+
+Historial de migraciones (supabase_migrations.schema_migrations)
+- 95 filas; la última es 20261129220000 invitation_token_server_only_v1.
+- Conjunto de versiones idéntico al de supabase/migrations/ en main (8bd38ca): ninguna migración de main falta en Staging y ninguna de Staging falta en main.
+- Única versión del repositorio (rama de #218) ausente en Staging: 20261204130000. No hay otras migraciones pendientes que puedan aplicarse por accidente.
+- Columnas de la tabla: version text NOT NULL, statements text[], name text.
+
+Políticas de public.orders y public.clients (todas PERMISSIVE, rol {authenticated})
+- clients_insert_operator  INSERT  USING NULL                      WITH CHECK has_tenant_role(tenant_id, ARRAY['owner','admin','manager','staff'])
+- clients_select_member    SELECT  USING is_tenant_member(tenant_id) WITH CHECK NULL
+- clients_update_operator  UPDATE  USING has_tenant_role(tenant_id, ARRAY['owner','admin','manager','staff']) WITH CHECK ídem
+- orders_insert_operator   INSERT  USING NULL                      WITH CHECK has_tenant_role(tenant_id, ARRAY['owner','admin','manager','staff'])
+- orders_select_member     SELECT  USING is_tenant_member(tenant_id) WITH CHECK NULL
+- orders_update_operator   UPDATE  USING has_tenant_role(tenant_id, ARRAY['owner','admin','manager','staff']) WITH CHECK ídem
+RLS: orders y clients con relrowsecurity = true, relforcerowsecurity = false.
+
+Funciones auxiliares
+- is_tenant_member(uuid):        owner postgres, SECURITY DEFINER, STABLE, search_path="", ACL {postgres,authenticated,service_role}=X, md5(def) 55f40fbff8f4d6d0e381bb847ee9d8a7
+- is_active_tenant_member(uuid): owner postgres, SECURITY DEFINER, STABLE, search_path="", ACL {postgres,authenticated,service_role}=X, md5(def) ade495958f2636fec708a84e4f583411
+- public.active_tenant_ids: no existe (ninguna firma).
+
+Privilegios de tabla (anon: ninguno en orders ni clients)
+- clients: authenticated INSERT, REFERENCES, SELECT, TRIGGER, UPDATE; service_role DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+- orders:  authenticated REFERENCES, SELECT, TRIGGER, UPDATE;         service_role DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+
+Datos (recuento, sin contenido): orders 180, clients 45.901, tenants 14, membresías activas 17, membresías duplicadas por (tenant, usuario) 0.
+
+Conclusión: todas las precondiciones de la migración se cumplen (política SELECT/PERMISSIVE/authenticated con is_tenant_member(tenant_id), sin WITH CHECK, función inexistente).
+Rollback disponible y verificado en CI sobre el esquema completo: supabase/rollbacks/20261204130000_orders_clients_select_active_tenant_ids_v1.sql (ciclo phase80, run 47203962106) más el borrado de la fila 20261204130000 del historial.
