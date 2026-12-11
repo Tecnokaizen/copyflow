@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { ChevronDown, CircleHelp, Menu, X } from "lucide-react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { ChevronDown, CircleHelp, Menu, Search, X } from "lucide-react";
 
+import { GlobalOrderSearchDialog } from "@/components/orders/global-search/global-order-search-dialog";
 import { ProEarlyAccessBadge } from "@/components/pro/pro-early-access-badge";
 import { SessionIdentity } from "@/components/session-identity";
 import { TenantBrand } from "@/components/tenant-brand";
@@ -41,6 +42,7 @@ import {
   type OrganizationIdentityChange,
 } from "@/lib/tenant/identity-events";
 import { helpDocsUrl } from "@/lib/help/catalog";
+import { canUseGlobalSearch, isSearchShortcut, shortcutHint } from "@/lib/orders/global-search-ui";
 import { cn } from "@/lib/utils";
 
 type TenantLabel = {
@@ -63,6 +65,22 @@ function HelpLink({ className }: { className?: string }) {
       <CircleHelp className="size-4" aria-hidden="true" />
       Ayuda
     </a>
+  );
+}
+
+function SearchButton({ hint, onClick }: { hint: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Buscar pedidos"
+      aria-keyshortcuts="Control+K Meta+K"
+      className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Search className="size-4" aria-hidden="true" />
+      <span className="hidden md:inline">Buscar</span>
+      <kbd className="hidden rounded border border-border px-1 text-[0.6875rem] font-normal md:inline">{hint}</kbd>
+    </button>
   );
 }
 
@@ -274,6 +292,9 @@ function AppNavFrame({
   ready,
   quotesEnabled,
   proEarlyAccess,
+  searchOpen = false,
+  onSearchOpenChange,
+  searchHint = "Ctrl K",
 }: {
   pathname: string;
   searchParams: URLSearchParams;
@@ -283,6 +304,9 @@ function AppNavFrame({
   ready: boolean;
   quotesEnabled: boolean;
   proEarlyAccess: boolean;
+  searchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
+  searchHint?: string;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location: NavLocation = { pathname, searchParams };
@@ -290,6 +314,8 @@ function AppNavFrame({
     quotes: quotesEnabled,
   });
   const proBadge = proEarlyAccessBadge({ ready, proEarlyAccess });
+  // ORD-13: only who can read orders gets the button (and, in AppNavContent, the shortcut).
+  const canSearch = canUseGlobalSearch(role, ready) && onSearchOpenChange !== undefined;
 
   return (
     <header className="mb-6 -mx-6 dark:bg-secondary md:-mx-8 lg:-mx-10">
@@ -308,6 +334,7 @@ function AppNavFrame({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {canSearch ? <SearchButton hint={searchHint} onClick={() => onSearchOpenChange(true)} /> : null}
           <HelpLink className="hidden md:inline-flex" />
           <ThemeSwitcher />
           <SessionIdentity identity={ready ? identity : null} />
@@ -328,8 +355,13 @@ function AppNavFrame({
           onOpenChange={setMobileOpen}
         />
       </div>
+      {canSearch ? <GlobalOrderSearchDialog open={searchOpen} onOpenChange={onSearchOpenChange} /> : null}
     </header>
   );
+}
+
+function noopSubscribe() {
+  return () => {};
 }
 
 function AppNavContent() {
@@ -341,6 +373,31 @@ function AppNavContent() {
   const [quotesEnabled, setQuotesEnabled] = useState(false);
   const [proEarlyAccess, setProEarlyAccess] = useState(false);
   const [ready, setReady] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // «⌘ K» or «Ctrl K»: the server and the first client render agree on «Ctrl K».
+  const searchHint = useSyncExternalStore(
+    noopSubscribe,
+    () => shortcutHint(navigator.platform),
+    () => "Ctrl K"
+  );
+  const canSearch = canUseGlobalSearch(role, ready);
+
+  // ORD-13: one listener for Ctrl/Cmd+K, only for who can read orders. It also
+  // works while a field has the focus; pressing it again refocuses the field.
+  useEffect(() => {
+    if (!canSearch) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isSearchShortcut(event)) return;
+      event.preventDefault();
+      if (searchOpen) {
+        document.getElementById("global-order-search-input")?.focus();
+      } else {
+        setSearchOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canSearch, searchOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -411,6 +468,9 @@ function AppNavContent() {
         ready={ready}
         quotesEnabled={quotesEnabled}
         proEarlyAccess={proEarlyAccess}
+        searchOpen={searchOpen}
+        onSearchOpenChange={setSearchOpen}
+        searchHint={searchHint}
       />
   );
 }
